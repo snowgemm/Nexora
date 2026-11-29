@@ -1,0 +1,14 @@
+[package]
+name = "nexora-android-ffi"
+description = "JNI bridge from Nexora's Android app to the portable Rust core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni.workspace = true
+nexora-core = { path = "../nexora-core" }

@@ -1,9 +1,9 @@
 # Android Storage Access Framework Integration Contract
 
-**Status:** architecture contract plus initial Kotlin SAF library implementation. The Compose app, Rust/JNI bridge, provider-backed restore, instrumented tests, and physical-device verification are still pending.  
+**Status:** initial Kotlin SAF library and Compose app integration are implemented. A small JNI bridge now reports the Rust Core version and validates archive paths. Provider-backed restore, instrumented tests, and physical-device execution are still pending.  
 **Reviewed:** 2026-11-30.
 
-This document defines the first Android storage boundary for Nexora. `apps/android/saf` implements a first slice: picker contracts, persisted URI grants, bounded tree/document staging into private cache, portable-name checks, and backup export. It is a library, not an installable launcher or a claim that Bedrock world management is complete.
+This document defines the Android storage boundary for Nexora. `apps/android/app` is a minimal Compose application shell. `apps/android/saf` implements picker contracts, persisted URI grants, bounded tree/document staging into private cache, portable-name checks, and backup export. The app now connects folder selection and root listing to this library. It is not yet a Minecraft launcher or a claim that Bedrock world management is complete.
 
 ## Implementation snapshot
 
@@ -15,7 +15,7 @@ Implemented in `apps/android/saf`:
 - Entry, file-count, per-file, total-byte, depth, and free-space-reserve limits; cancellation checks; duplicate/case-collision and reserved-path rejection.
 - JVM unit tests for portable paths, transfer budgets, progress, cancellation, and limit validation; Android SDK/Gradle CI builds and tests the library.
 
-Not implemented yet: Compose UI, Rust/JNI calls, SAF-provider restore, local DocumentsProvider instrumentation tests, process-death/low-storage device validation, and physical-device/provider matrix.
+Implemented outside this library: Compose shell and JNI Core version/path-validation methods. Not implemented yet: JNI calls to Core backup/restore, SAF-provider restore, local DocumentsProvider instrumentation tests, process-death/low-storage device validation, and physical-device/provider matrix.
 
 ## 1. Decision
 
@@ -98,15 +98,7 @@ SAF providers do not promise filesystem rename semantics or a transaction spanni
 
 ## 6. Kotlin/Core boundary
 
-The first Android implementation should keep SAF orchestration in Kotlin and call a narrow Rust API using app-private staging paths. This avoids pretending that a provider URI is a normal file and avoids introducing JNI callbacks for every provider read.
-
-A later stream-native Core API may remove some staging copies. Before adding JNI/UniFFI, compare:
-- bounded stream ownership and cancellation semantics;
-- error propagation across the language boundary;
-- memory and temporary-storage costs;
-- Android ABI/build complexity and testability.
-
-No bridge technology is selected by this document.
+The Android implementation keeps SAF orchestration in Kotlin and calls a narrow Rust JNI library. The current bridge is deliberately limited to Core version and archive-path validation; it does not yet cross the boundary with streams, file handles, or backup job objects. Kotlin stages selected content in app-private paths. Add further JNI methods only when their ownership, cancellation, error, and threading contracts are explicit. A stream-native API or UniFFI may be evaluated later if it reduces staging costs without complicating provider ownership.
 
 ## 7. Required validation before shipping
 

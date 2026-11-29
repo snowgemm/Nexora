@@ -64,12 +64,14 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Define the SAF permission, URI, staging, provider-failure, and Android-version boundary in [docs/android-saf.md](android-saf.md).
 - [x] Add the initial `apps/android/saf` Kotlin library with tree/file picker contracts, persisted URI grants, bounded tree/document staging, portable path validation, backup export, unit tests, and Android Gradle CI.
 - [ ] Add a local DocumentsProvider test harness and instrumented tests for read/write, revoked/moved grants, partial writes, cancellation, process death, and Android 10/11+ behavior.
-- [ ] Connect private staging paths to Rust Core through a narrow JNI bridge and verify backup operations end to end.
+- [x] Add a narrow JNI bridge for Core version diagnostics and portable archive-path validation; Rust/JVM ABI symbols are packaged by Android CI.
+- [ ] Connect private staging paths to Rust backup/restore APIs on a blocking worker and verify operations end to end.
+- [ ] Execute the JNI methods on an Android emulator/device; compile and package checks are not runtime proof.
 
 ### Implementation
 
-- [ ] Build the Compose application shell and library screen.
-- [x] Implement the first user-granted file/folder access layer in the Kotlin library; real provider and device validation remains open.
+- [x] Build the first Compose application shell with a library landing screen, storage status, and Core bridge status.
+- [x] Implement the first user-granted file/folder access layer and connect it to the Compose screen; real provider and device validation remains open.
 - [ ] Detect installed Bedrock package metadata where Android permits.
 - [ ] Inspect user-selected APK packages and report metadata/signature status.
 - [ ] Add supported split-package inspection after format validation.

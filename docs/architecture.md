@@ -1,7 +1,7 @@
 # Nexora Architecture
 
 **Status:** proposed architecture, updated after Phase 1 source and platform review.  
-**Last reviewed:** 2026-11-29.
+**Last reviewed:** 2026-11-30.
 
 ## 1. Goals
 
@@ -54,7 +54,7 @@ Use Rust for portable logic that benefits from strong types and predictable file
 - backup manifests and restore planning;
 - provider-independent library operations.
 
-Keep Android framework integration in Kotlin. Avoid introducing JNI or UniFFI until a real shared API needs to cross the language boundary. At that point, compare maintenance cost, build complexity and API ergonomics before choosing a bridge.
+Keep Android framework integration in Kotlin. A narrow JNI adapter now exists in `crates/nexora-android-ffi`; it exposes only Core version and portable archive-path validation. The adapter uses `jni` 0.22.4 `EnvUnowned` and `jni_mangle`, catches panics at the JNI boundary, and maps invalid paths to `IllegalArgumentException`. This is intentionally smaller than a general RPC/API surface. Revisit UniFFI only when asynchronous or data-heavy cross-language APIs justify it.
 
 The first implemented crate is `crates/nexora-core`. It owns edition/platform/installation value types, portable archive-path validation, streaming SHA-256 utilities, and a synchronous ZIP inspection/extraction engine. ZIP extraction validates entry names, duplicate and overlapping entries, symlinks, supported compression methods, and declared expansion limits before writing into a temporary staging directory beside the destination. The initial ZIP reader rejects ZIP64 archives. It does not parse APKs, access Android storage, or perform platform installation. The Rust workspace uses Edition 2024 and declares Rust 1.89 as its minimum supported version.
 
@@ -68,7 +68,7 @@ Initial desktop target: Windows. Linux and macOS should be added only after thei
 
 Android uses a native app because package installation, document access, storage permissions, lifecycle and background work are Android-specific.
 
-Use the Storage Access Framework for user-selected files and folders where possible. The initial `apps/android/saf` Kotlin library now provides tree and single-document picker contracts, persisted URI grants, bounded private staging, portable-name validation, and backup export via `ACTION_CREATE_DOCUMENT`. It deliberately does not convert `content://` URIs to filesystem paths. The Compose app, Rust/JNI bridge, provider-backed restore, and real provider/device tests remain open. Use Android's package installer for package installation; the operating system remains responsible for signature enforcement and user confirmation. The SAF integration contract is documented in [android-saf.md](android-saf.md).
+Use the Storage Access Framework for user-selected files and folders where possible. The `apps/android/app` module is the first Jetpack Compose app shell. It opens the folder picker, persists the user-granted tree permission, and lists the selected root's immediate children through `apps/android/saf`. The Rust JNI bridge is packaged for `arm64-v8a` and `x86_64`; the app calls it for Core version and path validation diagnostics. This does not yet connect backup/restore operations to Rust Core. Use Android's package installer for package installation; the operating system remains responsible for signature enforcement and user confirmation. The SAF integration contract is documented in [android-saf.md](android-saf.md).
 
 ### Persistence — SQLite
 
@@ -76,9 +76,9 @@ Store metadata, not copies of game data, in the database. Large game files, worl
 
 The implemented first slice uses rusqlite with bundled SQLite. Schema version 1 persists installation metadata and long-running operation history. SQLite application_id prevents accidental reuse of another application's database; user_version tracks schema migrations; migrations run in exclusive transactions. Foreign-key enforcement is enabled and trusted_schema is disabled per connection. The database does not own game files or user content.
 
-The Rust core now also includes a versioned ZIP backup format with a JSON manifest, sorted relative paths, file sizes and SHA-256 digests. Backup creation rejects symlinks and special files, applies entry/file/total/archive limits, and validates the completed archive before publishing it. Verification checks the exact archive entry set and hashes. Restore preview reports existing-path collisions; the first restore implementation only promotes into a new destination directory, using a staging directory and refusing to merge or overwrite. The manifest is not signed, so its hashes detect corruption but do not authenticate the archive. The Kotlin SAF adapter now stages selected content into private paths, but it is not yet connected to these Core APIs through JNI; these APIs still accept filesystem paths.
+The Rust core now also includes a versioned ZIP backup format with a JSON manifest, sorted relative paths, file sizes and SHA-256 digests. Backup creation rejects symlinks and special files, applies entry/file/total/archive limits, and validates the completed archive before publishing it. Verification checks the exact archive entry set and hashes. Restore preview reports existing-path collisions; the first restore implementation only promotes into a new destination directory, using a staging directory and refusing to merge or overwrite. The manifest is not signed, so its hashes detect corruption but do not authenticate the archive. The Kotlin SAF adapter stages selected content into private paths. The new JNI bridge only exposes path validation and Core version diagnostics; it does not yet invoke the path-based backup APIs. Those operations still need a dedicated worker-backed bridge and provider restore flow.
 
-Operation history has typed kinds and statuses, bounded progress values, timestamps and structured failure fields. State transitions are enforced by the repository API and database constraints. Credentials and secrets must never be stored in operation messages or diagnostics. The Storage handle owns one connection and belongs on a storage worker, not the UI thread. Android NDK compilation and runtime verification remain pending.
+Operation history has typed kinds and statuses, bounded progress values, timestamps and structured failure fields. State transitions are enforced by the repository API and database constraints. Credentials and secrets must never be stored in operation messages or diagnostics. The Storage handle owns one connection and belongs on a storage worker, not the UI thread. The Android JNI crate cross-build is part of Android CI for ARM64 and x86_64; physical-device execution and end-to-end Core file operations remain pending.
 
 ## 4. Provider boundaries
 

@@ -4,7 +4,7 @@
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. The project aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation, and licensing constraints.
 
-> **Project status: foundation / pre-alpha.** The shared Rust core now has typed installation models, SQLite metadata persistence, operation history, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine with tests and CI. The repository also contains an initial Kotlin SAF library for bounded, user-granted tree/file staging and backup export. There is still no production launcher UI, Compose app, Rust/JNI bridge, provider-backed restore, Android APK inspector, game installer, game runtime, or release. Device/provider integrations remain unverified.
+> **Project status: foundation / pre-alpha.** The shared Rust core now has typed installation models, SQLite metadata persistence, operation history, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine with tests and CI. The repository now contains a first Compose Android app shell, a Kotlin SAF library, and a small JNI bridge that calls Rust Core path validation. The app can request and persist a user-granted folder permission and inspect its top-level entries. Backup/restore is not yet wired end to end; there is no game installer, Minecraft runtime, APK inspector, or release. Device/provider integrations remain unverified.
 
 ## Vision
 
@@ -67,10 +67,13 @@ The following is the intended layout. Directories will be added as their compone
 ```text
 Nexora/
 ├── apps/
-│   ├── desktop/          # Tauri 2 desktop application
-│   └── android/          # Kotlin / Jetpack Compose application
+│   ├── desktop/          # Tauri 2 desktop application (planned)
+│   └── android/
+│       ├── app/          # Compose application shell
+│       └── saf/          # Storage Access Framework adapter
 ├── crates/
 │   ├── nexora-core/      # Shared domain logic and public core API
+│   ├── nexora-android-ffi/ # Narrow Rust-to-JVM JNI adapter
 │   ├── nexora-java/      # Java Edition provider
 │   └── nexora-bedrock/   # Bedrock metadata and content management
 ├── docs/
@@ -82,7 +85,7 @@ Nexora/
 └── LICENSE
 ```
 
-The desktop and full Android application directories are still planned. The initial `apps/android/saf` Android library exists; it is a storage adapter, not an installable Nexora app.
+The desktop application remains planned. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app is still an early foundation and does not yet install or launch Minecraft.
 
 ## Development principles
 
@@ -104,7 +107,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows. The Kotlin SAF library has a separate Android SDK/Gradle workflow; from `apps/android`, run `gradle :saf:testDebugUnitTest :saf:assembleDebug` with JDK 17 and Android SDK 36.
+The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows. The Android build packages the Rust JNI library for `arm64-v8a` and `x86_64`. With JDK 17, Android SDK 36, NDK 28.2.13676358, Rust targets `aarch64-linux-android` and `x86_64-linux-android`, and `cargo-ndk` 3.1.2, run `bash scripts/build-android-native.sh`, then from `apps/android` run `gradle :saf:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`.
+
+## Android app build
+
+The Android app is a native Compose module. Rust is built separately as a JNI shared library and packaged from `apps/android/app/src/main/jniLibs`; generated `.so` files are intentionally ignored by Git. Use `scripts/build-android-native.sh` before the Gradle build. The script targets 64-bit ARM phones and x86-64 emulators. The app remains usable without the native library, but reports the Rust bridge as unavailable.
 
 ## Roadmap
 

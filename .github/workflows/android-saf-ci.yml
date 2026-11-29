@@ -1,10 +1,14 @@
-name: Android SAF CI
+name: Android App and JNI CI
 
 on:
   push:
     branches: [main]
     paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/**"
       - "apps/android/**"
+      - "scripts/build-android-native.sh"
       - ".github/workflows/android-saf-ci.yml"
   workflow_dispatch:
 
@@ -12,12 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-saf-ci-${{ github.ref }}
+  group: android-app-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  saf:
-    name: Android SAF library
+  android:
+    name: Android app, SAF and Rust JNI
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -32,14 +36,45 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4.0.4
 
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Set up Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 3.1.2 --locked
+
+      - name: Build Rust JNI libraries
+        run: |
+          cargo ndk --platform 23 -t arm64-v8a -t x86_64 \
+            -o apps/android/app/src/main/jniLibs \
+            build --release --package nexora-android-ffi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.4.1
         with:
           gradle-version: "9.6.0"
 
-      - name: Run unit tests and assemble library
+      - name: Run tests and assemble Android app
         working-directory: apps/android
-        run: gradle :saf:testDebugUnitTest :saf:assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle :saf:testDebugUnitTest :saf:assembleDebug \
+            :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify JNI exports and APK packaging
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          LLVM_NM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          for ABI in arm64-v8a x86_64; do
+            LIB="app/src/main/jniLibs/$ABI/libnexora_android_ffi.so"
+            "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeCoreVersion"
+            "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeValidateArchivePath"
+            unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Fq "lib/$ABI/libnexora_android_ffi.so"
+          done

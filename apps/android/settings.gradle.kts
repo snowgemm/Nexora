@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NexoraAndroid"
-include(":saf")
+include(":saf", ":app")

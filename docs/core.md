@@ -57,7 +57,7 @@ Storage::open and Storage::in_memory initialize the database and apply migration
 
 Storage owns one rusqlite connection and is not Sync. Platform applications should keep it on a storage worker instead of blocking the UI or async executor.
 
-The Android NDK target is not in the current CI matrix. The bundled SQLite dependency must be cross-built and exercised in the Android pipeline before Android compatibility is claimed.
+The `nexora-android-ffi` crate is the Android-facing Rust adapter. It links `nexora-core` and exports `nativeCoreVersion` and `nativeValidateArchivePath` to Kotlin. Android CI cross-compiles the Rust workspace for `arm64-v8a` and `x86_64`, then checks that both JNI symbols are included in the APK. Physical-device execution is still pending; a successful build does not prove runtime behavior on a phone.
 
 
 ## Backup & Restore Engine
@@ -82,6 +82,6 @@ BackupLimits defaults to at most 50,000 files, 1 GiB per file, 3 GiB total sourc
 - A restore staging directory is created beside the destination so the final directory promotion stays on the same filesystem. The caller must prevent concurrent modifications to the destination parent.
 - This version does not preserve symlinks, permissions, ownership, empty directories, or modification times. It does not encrypt or digitally sign backups.
 - SHA-256 verification detects accidental corruption relative to the embedded manifest. Because the manifest is stored inside the same archive and is not signed, it does not establish who created the backup or prove its authenticity.
-- These APIs use filesystem paths and are synchronous. The initial `apps/android/saf` Kotlin adapter now stages selected tree/document contents into app-private cache paths and exports finished backups through `ACTION_CREATE_DOCUMENT`, but it is not yet connected to Rust Core. Provider-backed restore, a JNI boundary, and device tests remain open. Run large backup and restore jobs on a blocking worker, not the UI thread.
+- These APIs use filesystem paths and are synchronous. The `apps/android/saf` Kotlin adapter stages selected tree/document contents into app-private cache paths and exports finished backups through `ACTION_CREATE_DOCUMENT`. The JNI bridge currently exposes only version and archive-path validation; it does not yet call `create_backup`, `verify_backup`, or `restore_backup`. Provider-backed restore and device tests remain open. Run large backup and restore jobs on a blocking worker, not the UI thread.
 
 A backup of a Minecraft directory is only a file-level snapshot. Platform adapters must obtain user-granted access, choose a compatible source location, and ensure the game is not modifying the source during the operation.
