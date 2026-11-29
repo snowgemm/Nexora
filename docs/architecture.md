@@ -76,6 +76,8 @@ Store metadata, not copies of game data, in the database. Large game files, worl
 
 The implemented first slice uses rusqlite with bundled SQLite. Schema version 1 persists installation metadata and long-running operation history. SQLite application_id prevents accidental reuse of another application's database; user_version tracks schema migrations; migrations run in exclusive transactions. Foreign-key enforcement is enabled and trusted_schema is disabled per connection. The database does not own game files or user content.
 
+The Rust core now also includes a versioned ZIP backup format with a JSON manifest, sorted relative paths, file sizes and SHA-256 digests. Backup creation rejects symlinks and special files, applies entry/file/total/archive limits, and validates the completed archive before publishing it. Verification checks the exact archive entry set and hashes. Restore preview reports existing-path collisions; the first restore implementation only promotes into a new destination directory, using a staging directory and refusing to merge or overwrite. The manifest is not signed, so its hashes detect corruption but do not authenticate the archive. Android SAF remains a platform adapter concern; these core APIs currently accept filesystem paths.
+
 Operation history has typed kinds and statuses, bounded progress values, timestamps and structured failure fields. State transitions are enforced by the repository API and database constraints. Credentials and secrets must never be stored in operation messages or diagnostics. The Storage handle owns one connection and belongs on a storage worker, not the UI thread. Android NDK compilation and runtime verification remain pending.
 
 ## 4. Provider boundaries

@@ -52,8 +52,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add SQLite schema and versioned migrations for installation metadata and operation history.
 - [x] Implement ZIP inspection and staged extraction with path, duplicate, overlap, symlink, compression and resource-limit validation.
 - [x] Add bounded operation progress, cancellation state, structured errors and guarded state transitions.
-- [ ] Add backup manifests, verification and restore planning.
-- [x] Add file-backed SQLite persistence tests and operation lifecycle tests; broader cross-platform integration tests remain open.
+- [x] Add versioned ZIP backup manifests, SHA-256 verification, restore preview and safe new-directory restore.
+- [x] Add file-backed SQLite persistence, operation lifecycle, backup, verification and restore tests; broader platform integration tests remain open.
 
 **Exit criteria:** core operations are testable without launching Minecraft, and destructive file operations are recoverable.
 

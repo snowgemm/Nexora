@@ -58,3 +58,30 @@ Storage::open and Storage::in_memory initialize the database and apply migration
 Storage owns one rusqlite connection and is not Sync. Platform applications should keep it on a storage worker instead of blocking the UI or async executor.
 
 The Android NDK target is not in the current CI matrix. The bundled SQLite dependency must be cross-built and exercised in the Android pipeline before Android compatibility is claimed.
+
+
+## Backup & Restore Engine
+
+The initial backup format is a Deflate-compressed ZIP archive containing user files and a Nexora JSON manifest at __nexora__/manifest.json. The manifest has a format version, creation timestamp, total byte count, and a sorted list of portable relative file paths, sizes, and SHA-256 digests.
+
+### Public API
+
+- create_backup(source_directory, archive_destination, limits) scans a user-selected directory, writes the archive to a temporary file beside the destination, validates the completed ZIP, then persists it without replacing an existing output.
+- verify_backup(archive_path, limits) validates ZIP structure, the exact file set declared by the manifest, each expanded size, and every file's SHA-256 digest.
+- plan_restore(archive_path, destination, limits) verifies the backup and previews whether each file would be created or collide with an existing file, directory, or symlink.
+- restore_backup(archive_path, destination, limits) verifies the backup, restores files into a temporary staging directory beside the destination, re-hashes each restored file, then promotes the completed directory.
+
+BackupLimits defaults to at most 50,000 files, 1 GiB per file, 3 GiB total source data, a 16 MiB manifest, and a 3 GiB ZIP archive. Limits can be lowered for devices with constrained storage or memory.
+
+### Safety boundaries
+
+- The source must be a real directory and must remain unchanged while the synchronous backup runs. Symlinks and special filesystem entries are rejected. Hidden files are included; there is no implicit exclusion list.
+- Paths must be portable UTF-8 relative paths. Absolute paths, traversal, non-portable components, and the reserved __nexora__ metadata namespace are rejected.
+- Empty directories are not represented; required parent directories are reconstructed from file paths.
+- Restore is intentionally limited to a new destination directory. Existing destination roots are not merged or overwritten. The preview reports file-level collisions to help the caller choose a clean destination.
+- A restore staging directory is created beside the destination so the final directory promotion stays on the same filesystem. The caller must prevent concurrent modifications to the destination parent.
+- This version does not preserve symlinks, permissions, ownership, empty directories, or modification times. It does not encrypt or digitally sign backups.
+- SHA-256 verification detects accidental corruption relative to the embedded manifest. Because the manifest is stored inside the same archive and is not signed, it does not establish who created the backup or prove its authenticity.
+- These APIs use filesystem paths and are synchronous. Android Storage Access Framework and other virtual-document providers still need a platform adapter; they are not directly integrated by this core module. Run large backup and restore jobs on a blocking worker, not the UI thread.
+
+A backup of a Minecraft directory is only a file-level snapshot. Platform adapters must obtain user-granted access, choose a compatible source location, and ensure the game is not modifying the source during the operation.

@@ -4,7 +4,7 @@
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. The project aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation, and licensing constraints.
 
-> **Project status: foundation / pre-alpha.** The shared Rust core now has typed installation models, SQLite metadata persistence, operation history, file hashing and bounded ZIP inspection/extraction with tests and CI. There is still no production launcher UI, Android APK inspector, game installer, game runtime, or release. Platform integrations remain unverified.
+> **Project status: foundation / pre-alpha.** The shared Rust core now has typed installation models, SQLite metadata persistence, operation history, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine with tests and CI. There is still no production launcher UI, Android APK inspector, game installer, game runtime, or release. Platform integrations remain unverified.
 
 ## Vision
 
@@ -104,7 +104,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, ZIP inspection and staged ZIP extraction. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows.
+The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows.
 
 ## Roadmap
 

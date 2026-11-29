@@ -5,6 +5,7 @@
 
 pub mod archive;
 pub mod archive_path;
+pub mod backup;
 pub mod digest;
 pub mod model;
 pub mod storage;
@@ -14,6 +15,11 @@ pub use archive::{
     ArchiveLimits, extract_zip, inspect_zip,
 };
 pub use archive_path::{ArchivePathError, SafeArchivePath};
+pub use backup::{
+    BackupCreationReport, BackupError, BackupFileInfo, BackupLimits, BackupVerificationReport,
+    RestoreEntryDisposition, RestoreFilePlan, RestorePlan, RestoreReport, create_backup,
+    plan_restore, restore_backup, verify_backup,
+};
 pub use digest::{DigestParseError, Sha256Digest};
 pub use model::{
     GameEdition, InstallationId, InstallationReadiness, InstallationRecord, ModelError, Platform,
