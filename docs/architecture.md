@@ -74,7 +74,9 @@ Use the Storage Access Framework for user-selected files and folders where possi
 
 Store metadata, not copies of game data, in the database. Large game files, worlds, packs and backups remain in filesystem locations selected or granted by the user.
 
-Database records should include schema versions and migrations. File operations should be recoverable if the app closes midway.
+The implemented first slice uses rusqlite with bundled SQLite. Schema version 1 persists installation metadata and long-running operation history. SQLite application_id prevents accidental reuse of another application's database; user_version tracks schema migrations; migrations run in exclusive transactions. Foreign-key enforcement is enabled and trusted_schema is disabled per connection. The database does not own game files or user content.
+
+Operation history has typed kinds and statuses, bounded progress values, timestamps and structured failure fields. State transitions are enforced by the repository API and database constraints. Credentials and secrets must never be stored in operation messages or diagnostics. The Storage handle owns one connection and belongs on a storage worker, not the UI thread. Android NDK compilation and runtime verification remain pending.
 
 ## 4. Provider boundaries
 

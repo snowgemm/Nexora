@@ -7,6 +7,7 @@ pub mod archive;
 pub mod archive_path;
 pub mod digest;
 pub mod model;
+pub mod storage;
 
 pub use archive::{
     ArchiveEntryInfo, ArchiveEntryKind, ArchiveError, ArchiveExtractionReport, ArchiveInspection,
@@ -16,4 +17,8 @@ pub use archive_path::{ArchivePathError, SafeArchivePath};
 pub use digest::{DigestParseError, Sha256Digest};
 pub use model::{
     GameEdition, InstallationId, InstallationReadiness, InstallationRecord, ModelError, Platform,
+};
+pub use storage::{
+    OperationId, OperationIdError, OperationKind, OperationRecord, OperationStatus, Storage,
+    StorageError,
 };
