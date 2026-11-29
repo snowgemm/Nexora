@@ -56,6 +56,8 @@ Use Rust for portable logic that benefits from strong types and predictable file
 
 Keep Android framework integration in Kotlin. Avoid introducing JNI or UniFFI until a real shared API needs to cross the language boundary. At that point, compare maintenance cost, build complexity and API ergonomics before choosing a bridge.
 
+The first implemented crate is `crates/nexora-core`. It owns edition/platform/installation value types, lexical archive-path validation, and streaming SHA-256 utilities. It deliberately does not parse APKs, access Android storage, or perform platform installation. The Rust workspace uses Edition 2024 and declares Rust 1.88 as its minimum supported version.
+
 ### Desktop — Tauri 2
 
 Tauri 2 is the planned desktop shell. The desktop app should call a narrow Rust application API and should not duplicate domain logic in JavaScript/TypeScript. Desktop-specific launch and OS integration belongs in adapters.

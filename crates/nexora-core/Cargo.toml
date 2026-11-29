@@ -1,0 +1,13 @@
+[package]
+name = "nexora-core"
+description = "Portable domain types and file-safety utilities for Nexora."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sha2.workspace = true
+
+[lints]
+workspace = true

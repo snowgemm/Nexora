@@ -37,14 +37,25 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ## Phase 2 — Core foundation
 
-- [ ] Define typed models for installations, profiles, providers and operations.
+### Implemented initial slice
+
+- [x] Create the Rust workspace and `nexora-core` library crate.
+- [x] Add typed game edition, platform, installation readiness and installation ID models.
+- [x] Add lexical archive-path validation that rejects absolute paths and traversal components.
+- [x] Add streaming SHA-256 calculation and strict hexadecimal digest parsing.
+- [x] Add unit tests for the implemented utilities.
+- [x] Add Ubuntu and Windows CI for formatting, Clippy and tests.
+
+### Remaining
+
+- [ ] Extend domain models for profiles, providers and long-running operations.
 - [ ] Add SQLite schema and versioned migrations.
-- [ ] Add safe archive inspection and extraction.
+- [ ] Implement archive inspection and safe extraction, including symlink and resource-limit handling.
 - [ ] Add operation progress, cancellation and structured errors.
 - [ ] Add backup manifests, verification and restore planning.
-- [ ] Add unit and integration tests.
+- [ ] Add integration tests for persistence and file operations.
 
-**Exit criteria:** core operations are testable without launching Minecraft.
+**Exit criteria:** core operations are testable without launching Minecraft, and destructive file operations are recoverable.
 
 ## Phase 3 — Android Bedrock management
 

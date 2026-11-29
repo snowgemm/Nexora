@@ -4,7 +4,7 @@
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. The project aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation, and licensing constraints.
 
-> **Project status: foundation / pre-alpha.** This repository currently contains project documentation and repository configuration. There is no working launcher, installer, game runtime, or release yet. Features described below are goals, not implemented capabilities.
+> **Project status: foundation / pre-alpha.** The first portable Rust core utilities now exist with unit tests and CI. There is still no production launcher UI, Android APK inspector, game installer, game runtime, or release. Platform integrations remain unverified.
 
 ## Vision
 
@@ -93,9 +93,17 @@ This is a target structure, not a claim that these modules already exist.
 - **No bundled game assets:** users supply and authenticate their own legally obtained game installations.
 - **Test each platform:** a successful desktop build does not establish Android compatibility, or vice versa.
 
-## Build status
+## Build and test — Rust core
 
-There are no application build instructions yet because the application workspaces have not been created. Build and test commands will be documented alongside the first executable implementation.
+The initial `nexora-core` Rust library is available. From the repository root:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --all-targets
+```
+
+The library currently contains typed edition/platform/installation models, lexical archive-path validation, and streaming SHA-256 helpers. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows.
 
 ## Roadmap
 
