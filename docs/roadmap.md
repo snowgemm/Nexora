@@ -8,19 +8,30 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Document platform scope and edition boundaries.
 - [x] Add cross-platform ignore rules.
 - [x] Record architecture decisions and open research questions.
-- [ ] Add automated documentation and formatting checks.
+- [x] Add a source/platform research record.
 
 **Exit criteria:** repository policy and architecture are clear; no unsupported feature is presented as implemented.
 
 ## Phase 1 — Technical validation
 
-- [ ] Inspect LF Launcher and LeviLauncher source repositories, exact licenses, active maintenance and platform constraints.
-- [ ] Review official Tauri 2, Rust, Android package-installation, Storage Access Framework and SQLite documentation.
-- [ ] Build a small Rust workspace and test targets for Windows and Android host integration.
-- [ ] Prove Android APK metadata inspection without installing or modifying a package.
-- [ ] Prove Android split-package validation and installer hand-off with a harmless test package.
-- [ ] Verify Bedrock Windows detection and supported launch hand-off on a licensed test installation.
-- [ ] Record findings, limitations and dependency decisions in docs.
+### Completed source and documentation review
+
+- [x] Inspect public LF Launcher source, its license, current public repository structure, and documented platform scope.
+- [x] Inspect LeviLauncher Android and Windows repositories separately, including their licenses and platform requirements.
+- [x] Review official Android PackageInstaller, PackageManager signing metadata, SAF, and scoped-storage documentation.
+- [x] Record source-reuse and licensing constraints.
+- [x] Define a source-neutral, inspection-first Android package workflow that does not bypass game licensing.
+
+### Device/build proof still required
+
+- [ ] Resolve which published Android source, if any, corresponds to the LF Launcher APK advertised on lflauncher.org.
+- [ ] Build a small Rust workspace and verify target builds for Windows and Android host integration.
+- [ ] Prove Android APK metadata inspection using harmless test APKs.
+- [ ] Prove split-package inspection and PackageInstaller hand-off with a harmless test app.
+- [ ] Test SAF permissions and storage behavior on Android 11+ devices.
+- [ ] Verify Bedrock content directory access and world/pack import/export without broad storage access.
+- [ ] Verify licensed Bedrock detection/launch hand-off on a real Android device.
+- [ ] Verify Microsoft Store/GDK/UWP Bedrock detection and activation on Windows.
 
 **Exit criteria:** each platform has a tested feasibility report; no provider is designed around assumptions.
 
@@ -40,8 +51,9 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Build the Compose application shell and library screen.
 - [ ] Implement user-granted file/folder access.
 - [ ] Detect installed Bedrock package metadata where Android permits.
-- [ ] Inspect user-selected APK and split-APK files.
-- [ ] Delegate installation to Android's package installer with system confirmation.
+- [ ] Inspect user-selected APK packages and report metadata/signature status.
+- [ ] Add supported split-package inspection after format validation.
+- [ ] Delegate package installation to Android's package installer with system confirmation.
 - [ ] Import/export worlds and supported pack formats.
 - [ ] Add backup and restore with conflict handling.
 

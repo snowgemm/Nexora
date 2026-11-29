@@ -33,7 +33,6 @@ google-services.json
 
 # Kotlin / Java
 *.class
-*.jar
 *.war
 hs_err_pid*
 replay_pid*

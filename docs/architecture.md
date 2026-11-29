@@ -1,6 +1,6 @@
 # Nexora Architecture
 
-**Status:** proposed architecture, not implemented.  
+**Status:** proposed architecture, updated after Phase 1 source and platform review.  
 **Last reviewed:** 2026-11-29.
 
 ## 1. Goals
@@ -17,12 +17,11 @@
                  ┌───────────────────────────┐
                  │       Nexora UI           │
                  │                           │
-                 │  Tauri desktop / Android  │
-                 │       Compose             │
+                 │ Tauri desktop / Compose   │
                  └─────────────┬─────────────┘
                                │ typed commands
                  ┌─────────────▼─────────────┐
-                 │       Application API     │
+                 │      Application API      │
                  │ profiles / library / jobs │
                  └─────────────┬─────────────┘
                                │
@@ -111,27 +110,46 @@ The provider must distinguish at least these states:
 - unsupported or incompatible version;
 - ready for supported management actions.
 
-## 5. Android external package workflow
+## 5. Evidence-based decisions from Phase 1
 
-The user chooses a local package through Android's document picker. Nexora may inspect metadata before invoking Android's installer.
+### Android package import is source-neutral, not entitlement-neutral
 
-Validation should report, where available:
+Nexora should not hard-code Google Play as the only file picker or APK source. Users may select a local package for inspection, and Nexora may prepare a supported package set for Android's installer. However:
 
-- package name and version;
-- signing certificate identity;
-- supported ABI and minimum platform requirements;
-- APK versus split-APK structure;
-- consistency of package name, version and signing identity across splits;
-- file hashes for integrity reporting.
+- Nexora will not host or redistribute Minecraft APKs.
+- APK parsing, filenames, download origins, and signer metadata alone do not prove safety or ownership.
+- Package signatures must be inspected and compared only against a trusted reference when that reference has been validated.
+- Android's PackageInstaller retains control over installation, signature enforcement, permission, and confirmation.
+- Nexora will not bypass Minecraft or platform entitlement checks. A package that installs may still fail to launch if its license or platform requirements are not satisfied.
 
-A matching signature does not prove that a package is trustworthy, and a hash is meaningful only when compared with a trusted reference. Nexora must not describe a package as safe solely because parsing succeeded.
+### Android storage access is user-granted
 
-Installation is delegated to Android's supported package-installation APIs. Nexora must not bypass signature checks, downgrade protections, package ownership or user consent. It must not provide or host copyrighted game packages.
+Use the Storage Access Framework for user-selected APKs, worlds, packs, and backup destinations. Do not assume that Nexora can enumerate or modify the private data directory of Minecraft or another app. Avoid MANAGE_EXTERNAL_STORAGE in the initial version.
 
-## 6. File safety requirements
+### Platform integration remains native
+
+Kotlin owns Android PackageManager/PackageInstaller, SigningInfo, SAF, permissions, and lifecycle. Windows-specific Bedrock package discovery and activation belong in a Windows adapter. The shared Rust core should not attempt to replace those system APIs.
+
+### Reference projects are not dependencies
+
+LF Launcher and LeviLauncher are architectural references. Their source code, assets, and third-party dependencies are not included in Nexora. License details and evidence are recorded in [Phase 1 findings](research/phase-1-findings.md).
+
+## 6. Android external package workflow
+
+The first iteration accepts a user-selected standalone APK for **inspection**, not automatic installation:
+
+1. The user selects a local package through Android's document picker.
+2. Nexora inspects package metadata without executing the package.
+3. Nexora reports package name, version, SDK requirements, ABI/native library information, and signing certificate information where available.
+4. Nexora clearly distinguishes parsed metadata from verified authenticity, safety, or license ownership.
+5. Package installation is a separate, later workflow using Android's supported installer APIs and explicit user confirmation.
+
+Split APK sets may be added after format and consistency rules are tested. XAPK needs a separate parser and compatibility review. Legacy OBB access is deferred until storage compatibility is proven.
+
+## 7. File safety requirements
 
 - Normalize and validate archive entry paths before extraction.
-- Reject absolute paths, parent-directory traversal and unexpected links.
+- Reject absolute paths, parent-directory traversal, and unexpected links.
 - Enforce configurable limits for archive entry count and expanded size.
 - Extract into a temporary directory, then promote only after validation.
 - Never overwrite an existing world, profile or pack without an explicit user action.
@@ -140,20 +158,19 @@ Installation is delegated to Android's supported package-installation APIs. Nexo
 - Verify a backup before reporting it as restorable.
 - Treat imported metadata and filenames as untrusted input.
 
-## 7. Offline-first boundaries
+## 8. Offline-first boundaries
 
 Core library browsing, local metadata, pack management and backup should work offline. Network access is needed only for optional metadata/catalog downloads, updates, or platform authentication. The app should explain which action requires connectivity and should not silently depend on a hosted Nexora service.
 
-## 8. Open technical questions
+## 9. Open technical questions
 
 These must be answered with official platform documentation and reproducible tests before implementation is considered complete:
 
 1. Which supported Windows APIs and launch hand-offs are available for installed Minecraft for Windows packages?
 2. Which Android Bedrock storage locations are accessible on current Android versions without relying on deprecated broad-storage access?
-3. Which APK and split-package formats will the first release accept?
+3. Which split-APK formats will the first release accept, and how will the signing identity be compared against a trusted reference?
 4. Which Java authentication and launch libraries have compatible licenses and active maintenance?
 5. What stable Rust-to-Kotlin boundary, if any, is justified by the first shared feature?
+6. Which exact Android source repository corresponds to the LF Launcher APK advertised on lflauncher.org?
 
-## 9. Reference projects
-
-LF Launcher and LeviLauncher are research references, not dependencies or sources to copy blindly. Before reusing any code, assets or design, record the exact upstream repository, revision, license, attribution requirements and security implications. Prefer learning from public architecture and documented behavior while implementing Nexora's own code and interface.
+For repository-by-repository evidence and the detailed validation list, see [docs/research/phase-1-findings.md](research/phase-1-findings.md).
