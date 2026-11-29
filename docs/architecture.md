@@ -56,7 +56,7 @@ Use Rust for portable logic that benefits from strong types and predictable file
 
 Keep Android framework integration in Kotlin. Avoid introducing JNI or UniFFI until a real shared API needs to cross the language boundary. At that point, compare maintenance cost, build complexity and API ergonomics before choosing a bridge.
 
-The first implemented crate is `crates/nexora-core`. It owns edition/platform/installation value types, lexical archive-path validation, and streaming SHA-256 utilities. It deliberately does not parse APKs, access Android storage, or perform platform installation. The Rust workspace uses Edition 2024 and declares Rust 1.88 as its minimum supported version.
+The first implemented crate is `crates/nexora-core`. It owns edition/platform/installation value types, portable archive-path validation, streaming SHA-256 utilities, and a synchronous ZIP inspection/extraction engine. ZIP extraction validates entry names, duplicate and overlapping entries, symlinks, supported compression methods, and declared expansion limits before writing into a temporary staging directory beside the destination. The initial ZIP reader rejects ZIP64 archives. It does not parse APKs, access Android storage, or perform platform installation. The Rust workspace uses Edition 2024 and declares Rust 1.89 as its minimum supported version.
 
 ### Desktop — Tauri 2
 

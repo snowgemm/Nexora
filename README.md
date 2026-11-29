@@ -75,8 +75,9 @@ Nexora/
 │   └── nexora-bedrock/   # Bedrock metadata and content management
 ├── docs/
 │   ├── architecture.md
+│   ├── core.md
 │   └── roadmap.md
-├── Cargo.toml            # Rust workspace (when core implementation begins)
+├── Cargo.toml            # Rust workspace
 ├── README.md
 └── LICENSE
 ```
@@ -103,7 +104,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-The library currently contains typed edition/platform/installation models, lexical archive-path validation, and streaming SHA-256 helpers. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows.
+The library currently contains typed edition/platform/installation models, portable archive-path validation, streaming SHA-256 helpers, ZIP inspection and staged ZIP extraction. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows.
 
 ## Roadmap
 

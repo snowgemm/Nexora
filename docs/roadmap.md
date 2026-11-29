@@ -50,7 +50,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 - [ ] Extend domain models for profiles, providers and long-running operations.
 - [ ] Add SQLite schema and versioned migrations.
-- [ ] Implement archive inspection and safe extraction, including symlink and resource-limit handling.
+- [x] Implement ZIP inspection and staged extraction with path, duplicate, overlap, symlink, compression and resource-limit validation.
 - [ ] Add operation progress, cancellation and structured errors.
 - [ ] Add backup manifests, verification and restore planning.
 - [ ] Add integration tests for persistence and file operations.
