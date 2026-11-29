@@ -59,6 +59,13 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ## Phase 3 — Android Bedrock management
 
+### Architecture baseline
+
+- [x] Define the SAF permission, URI, staging, provider-failure, and Android-version boundary in [docs/android-saf.md](android-saf.md).
+- [ ] Implement and instrument-test the Kotlin SAF adapter; the repository does not yet contain an Android application module.
+
+### Implementation
+
 - [ ] Build the Compose application shell and library screen.
 - [ ] Implement user-granted file/folder access.
 - [ ] Detect installed Bedrock package metadata where Android permits.

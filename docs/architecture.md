@@ -68,7 +68,7 @@ Initial desktop target: Windows. Linux and macOS should be added only after thei
 
 Android uses a native app because package installation, document access, storage permissions, lifecycle and background work are Android-specific.
 
-Use the Storage Access Framework for user-selected files and folders where possible. Use Android's package installer for package installation; the operating system remains responsible for signature enforcement and user confirmation.
+Use the Storage Access Framework for user-selected files and folders where possible. Use Android's package installer for package installation; the operating system remains responsible for signature enforcement and user confirmation. The SAF integration contract is documented in [android-saf.md](android-saf.md). Kotlin owns provider URIs and document operations; the current Rust backup APIs remain filesystem-path based and require bounded app-private staging until a stream-native API is justified.
 
 ### Persistence — SQLite
 
@@ -130,7 +130,7 @@ Nexora should not hard-code Google Play as the only file picker or APK source. U
 
 ### Android storage access is user-granted
 
-Use the Storage Access Framework for user-selected APKs, worlds, packs, and backup destinations. Do not assume that Nexora can enumerate or modify the private data directory of Minecraft or another app. Avoid MANAGE_EXTERNAL_STORAGE in the initial version.
+Use the Storage Access Framework for user-selected APKs, worlds, packs, and backup destinations. Do not assume that Nexora can enumerate or modify the private data directory of Minecraft or another app. On Android 11+, SAF tree selection is restricted for Android/data and Android/obb, among other locations; do not promise direct access to those paths. Avoid MANAGE_EXTERNAL_STORAGE in the initial version. See [the SAF integration contract](android-saf.md) for staging, partial-failure, and validation requirements.
 
 ### Platform integration remains native
 
