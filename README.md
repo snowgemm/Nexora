@@ -4,7 +4,7 @@
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. The project aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation, and licensing constraints.
 
-> **Project status: foundation / pre-alpha.** The shared Rust core now has typed installation models, SQLite metadata persistence, operation history, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine with tests and CI. There is still no production launcher UI, Android APK inspector, game installer, game runtime, or release. Platform integrations remain unverified.
+> **Project status: foundation / pre-alpha.** The shared Rust core now has typed installation models, SQLite metadata persistence, operation history, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine with tests and CI. The repository also contains an initial Kotlin SAF library for bounded, user-granted tree/file staging and backup export. There is still no production launcher UI, Compose app, Rust/JNI bridge, provider-backed restore, Android APK inspector, game installer, game runtime, or release. Device/provider integrations remain unverified.
 
 ## Vision
 
@@ -82,7 +82,7 @@ Nexora/
 └── LICENSE
 ```
 
-This is a target structure, not a claim that these modules already exist.
+The desktop and full Android application directories are still planned. The initial `apps/android/saf` Android library exists; it is a storage adapter, not an installable Nexora app.
 
 ## Development principles
 
@@ -104,11 +104,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows.
+The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows. The Kotlin SAF library has a separate Android SDK/Gradle workflow; from `apps/android`, run `gradle :saf:testDebugUnitTest :saf:assembleDebug` with JDK 17 and Android SDK 36.
 
 ## Roadmap
 
-See [docs/roadmap.md](docs/roadmap.md) for staged milestones and acceptance criteria, and [docs/architecture.md](docs/architecture.md) for the initial technical boundaries.
+See [docs/roadmap.md](docs/roadmap.md) for staged milestones and acceptance criteria, [docs/architecture.md](docs/architecture.md) for technical boundaries, and [docs/android-saf.md](docs/android-saf.md) for the SAF permission and staging contract.
 
 ## Licensing and trademarks
 

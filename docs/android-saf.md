@@ -1,9 +1,21 @@
 # Android Storage Access Framework Integration Contract
 
-**Status:** architecture contract; no Android application module or SAF runtime integration exists yet.  
+**Status:** architecture contract plus initial Kotlin SAF library implementation. The Compose app, Rust/JNI bridge, provider-backed restore, instrumented tests, and physical-device verification are still pending.  
 **Reviewed:** 2026-11-30.
 
-This document defines the first Android storage boundary for Nexora. It is deliberately a platform contract, not a claim that Android folder access or Bedrock world management is already implemented.
+This document defines the first Android storage boundary for Nexora. `apps/android/saf` implements a first slice: picker contracts, persisted URI grants, bounded tree/document staging into private cache, portable-name checks, and backup export. It is a library, not an installable launcher or a claim that Bedrock world management is complete.
+
+## Implementation snapshot
+
+Implemented in `apps/android/saf`:
+
+- `ACTION_OPEN_DOCUMENT_TREE` and `ACTION_OPEN_DOCUMENT` picker contracts, plus `ACTION_CREATE_DOCUMENT` for backup export.
+- Persistable read/write grant handling with revocation checks.
+- Bounded directory/document streaming into app-private cache workspaces.
+- Entry, file-count, per-file, total-byte, depth, and free-space-reserve limits; cancellation checks; duplicate/case-collision and reserved-path rejection.
+- JVM unit tests for portable paths, transfer budgets, progress, cancellation, and limit validation; Android SDK/Gradle CI builds and tests the library.
+
+Not implemented yet: Compose UI, Rust/JNI calls, SAF-provider restore, local DocumentsProvider instrumentation tests, process-death/low-storage device validation, and physical-device/provider matrix.
 
 ## 1. Decision
 
@@ -98,8 +110,8 @@ No bridge technology is selected by this document.
 
 ## 7. Required validation before shipping
 
-- Unit-test path validation, duplicate handling, size limits, cancellation cleanup, and partial-write handling.
-- Instrumented tests with a local DocumentsProvider for read-only, write-only, revoked, moved, deleted, and unsupported-document cases.
+- Unit-test path validation, duplicate handling, bounded stream limits, progress, cancellation, and limit validation. Add tests for cleanup and partial writes as the provider restore path is introduced.
+- Instrumented tests with a local DocumentsProvider for read-only, write-only, revoked, moved, deleted, virtual-document, create, partial-write, and cleanup cases.
 - Test on Android 10 and Android 11+ to verify the documented tree restrictions.
 - Test low-storage conditions and process death during staging and restore.
 - Verify that failed provider restores never overwrite pre-existing user documents.
@@ -114,4 +126,4 @@ No bridge technology is selected by this document.
 
 ## Exit criteria
 
-This contract is complete when the Android app module is created and the Kotlin SAF adapter, Rust staging calls, failure handling, and device test matrix above are implemented and verified. Until then, SAF integration remains pending.
+This contract is complete when the Android application shell is created and the Kotlin SAF adapter, Rust staging calls, provider-backed restore, failure handling, and device test matrix above are implemented and verified. The current library is an initial implementation slice; full SAF integration remains pending.
