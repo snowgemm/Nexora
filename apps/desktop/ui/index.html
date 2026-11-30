@@ -20,9 +20,10 @@
           <button class="nav-item is-active" type="button" data-view="overview" aria-current="page"><span class="nav-icon" aria-hidden="true">◫</span><span>Overview</span></button>
           <button class="nav-item" type="button" data-view="editions"><span class="nav-icon" aria-hidden="true">◇</span><span>Editions</span></button>
           <button class="nav-item" type="button" data-view="build"><span class="nav-icon" aria-hidden="true">⌘</span><span>Build status</span></button>
+          <button class="nav-item" type="button" data-view="backups"><span class="nav-icon" aria-hidden="true">▣</span><span>Backups</span></button>
         </nav>
         <div class="sidebar-bottom">
-          <div class="sidebar-status"><span class="status-dot"></span><span>Desktop shell ready</span></div>
+          <div class="sidebar-status"><span class="status-dot"></span><span>Rust Core connected</span></div>
           <span class="sidebar-version">PRE-ALPHA · 0.1.0</span>
         </div>
       </aside>
@@ -37,7 +38,7 @@
               <div class="eyebrow"><span class="eyebrow-line"></span> YOUR GAME LIBRARY, CONNECTED</div>
               <h1>One launcher.<br /><span>Every world.</span></h1>
               <p class="hero-description">A shared home for Minecraft Java and Bedrock. Keep installations, worlds, packs and backups organized without mixing the rules of each platform.</p>
-              <div class="hero-meta"><span class="meta-dot"></span> Desktop foundation is running locally</div>
+              <div class="hero-meta"><span class="meta-dot"></span> Desktop and shared Rust Core are connected</div>
             </div>
             <div class="orbit-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="orbit-core"></div><span class="orbit-node node-gold"></span><span class="orbit-node node-blue"></span><span class="orbit-node node-green"></span></div>
           </div>
@@ -45,9 +46,9 @@
           <div class="platform-grid">
             <article class="platform-card"><div class="card-top"><span class="edition-icon java-icon">J</span><span class="state-tag state-planned">PLANNED</span></div><h3>Java Edition</h3><p>Profiles, Java runtimes, loaders and per-instance content.</p><div class="card-bottom"><span class="muted-dot"></span> Provider not connected</div></article>
             <article class="platform-card"><div class="card-top"><span class="edition-icon bedrock-icon">B</span><span class="state-tag state-planned">PLANNED</span></div><h3>Bedrock Edition</h3><p>Installation discovery, worlds, resource packs and add-ons.</p><div class="card-bottom"><span class="muted-dot"></span> Provider not connected</div></article>
-            <article class="platform-card core-card"><div class="card-top"><span class="edition-icon core-icon">N</span><span class="state-tag state-progress">IN PROGRESS</span></div><h3>Shared Rust Core</h3><p>Typed models, archive validation and backup foundations.</p><div class="card-bottom"><span class="live-dot"></span> Core library exists · Desktop bridge pending</div></article>
+            <article class="platform-card core-card"><div class="card-top"><span class="edition-icon core-icon">N</span><span class="state-tag state-progress">IN PROGRESS</span></div><h3>Shared Rust Core</h3><p>Typed models, archive validation and backup foundations.</p><div class="card-bottom"><span class="live-dot"></span> Connected · backup and restore APIs available</div></article>
           </div>
-          <div class="foundation-note"><span class="note-symbol">i</span><p>This is the initial desktop shell. Game discovery, authentication, launch and content management are not connected yet.</p></div>
+          <div class="foundation-note"><span class="note-symbol">i</span><p>Backup creation, archive verification and restore are connected. Java/Bedrock discovery, authentication, game launch and content providers are still under development.</p></div>
         </section>
         <section class="view-panel" data-panel="editions" hidden>
           <div class="page-heading"><div class="eyebrow"><span class="eyebrow-line"></span> PROVIDER BOUNDARIES</div><h1>Edition <span>readiness</span></h1><p>Java and Bedrock use different installation, storage and launch models. Nexora keeps those providers separate.</p></div>
@@ -55,6 +56,43 @@
             <article class="readiness-row"><span class="edition-icon java-icon">J</span><div><h3>Java Edition</h3><p>Version metadata, isolated profiles, runtime discovery and authenticated launch preparation.</p></div><span class="state-tag state-planned">NOT CONNECTED</span></article>
             <article class="readiness-row"><span class="edition-icon bedrock-icon">B</span><div><h3>Bedrock Edition</h3><p>Platform-specific detection, user-owned content and supported launch hand-off.</p></div><span class="state-tag state-planned">NOT CONNECTED</span></article>
           </div>
+        </section>
+        <section class="view-panel" data-panel="backups" hidden>
+          <div class="page-heading">
+            <div class="eyebrow"><span class="eyebrow-line"></span> RUST CORE · FILE SAFETY</div>
+            <h1>World <span>backups</span></h1>
+            <p>Create a portable Nexora archive, verify its manifest and file hashes, or restore it into a new folder. Existing destinations are never overwritten.</p>
+          </div>
+          <div class="backup-grid">
+            <article class="backup-card">
+              <div class="backup-card-top"><span class="backup-number">01</span><span class="state-tag state-progress">CREATE</span></div>
+              <h2>Create backup</h2>
+              <p>Select a folder and choose where to save its portable ZIP archive. Symbolic links and unsupported entries are rejected by Rust Core.</p>
+              <button class="action-button action-primary" id="create-backup" type="button">Choose folder &amp; save archive</button>
+            </article>
+            <article class="backup-card">
+              <div class="backup-card-top"><span class="backup-number">02</span><span class="state-tag state-planned">VERIFY</span></div>
+              <h2>Verify archive</h2>
+              <p>Check the Nexora backup manifest, file list, sizes and SHA-256 digests without extracting or modifying files.</p>
+              <button class="action-button" id="verify-backup" type="button">Select archive to verify</button>
+            </article>
+            <article class="backup-card">
+              <div class="backup-card-top"><span class="backup-number">03</span><span class="state-tag state-planned">RESTORE</span></div>
+              <h2>Preview restore</h2>
+              <p>Choose an archive and a parent folder. Nexora will create a new child folder only after a successful preview and explicit confirmation.</p>
+              <label class="field-label" for="restore-folder-name">New folder name</label>
+              <input class="text-field" id="restore-folder-name" type="text" maxlength="255" value="Nexora Restore" autocomplete="off" spellcheck="false" />
+              <button class="action-button" id="preview-restore" type="button">Choose archive &amp; preview</button>
+            </article>
+          </div>
+          <section class="backup-feedback" aria-live="polite" aria-atomic="true">
+            <div class="feedback-heading"><span class="feedback-indicator" id="feedback-indicator"></span><strong id="operation-status">Ready. Choose a backup operation.</strong></div>
+            <div id="operation-details" class="operation-details">Backup files remain on your device. Nexora does not upload them.</div>
+            <div class="restore-preview" id="restore-preview" hidden>
+              <div class="preview-summary" id="restore-preview-summary"></div>
+              <button class="action-button action-primary" id="confirm-restore" type="button" hidden>Restore into new folder</button>
+            </div>
+          </section>
         </section>
         <section class="view-panel" data-panel="build" hidden>
           <div class="page-heading"><div class="eyebrow"><span class="eyebrow-line"></span> LOCAL BUILD</div><h1>Build <span>status</span></h1><p>The desktop package pipeline checks the shell on Windows and Linux. A successful package build is not device or game-runtime validation.</p></div>

@@ -60,7 +60,7 @@ The first implemented crate is `crates/nexora-core`. It owns edition/platform/in
 
 ### Desktop — Tauri 2
 
-A minimal Tauri 2 desktop shell now exists in `apps/desktop`. Its current static UI is a build/package smoke-test surface only; it is not connected to the shared Rust application API, Java provider, Bedrock provider, game launch, or content operations. The shell uses the system WebView rather than bundling a separate browser runtime.
+The Tauri 2 desktop app in `apps/desktop` is connected to the shared Rust Core for portable backup creation, manifest and SHA-256 verification, restore preview, and restore into a new directory. Native file/folder dialogs are provided by the Tauri dialog plugin. Filesystem-heavy work runs on Tauri's blocking worker pool. Java/Bedrock providers, authentication, game launch, and content operations are still unimplemented. The shell uses the system WebView rather than bundling a separate browser runtime.
 
 Desktop-specific launch and OS integration belongs in platform adapters. Windows packaging targets the NSIS setup executable; Linux packaging targets DEB and AppImage. The Linux AppImage is built on Ubuntu 22.04 as a compatibility baseline. Code signing and updater metadata are not configured yet.
 

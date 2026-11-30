@@ -2,7 +2,9 @@
 
 ## Current scope
 
-The desktop app is an initial Tauri 2 shell used to verify Windows and Linux builds. The UI is static and does not yet connect to the shared Rust application API, Java/Bedrock providers, authentication, installation discovery, or Minecraft launch.
+The Tauri 2 desktop app is connected to the shared Rust Core for local backup workflows. Users can create a portable ZIP archive, verify its manifest and SHA-256 file digests, preview a restore, and restore into a new destination folder. Java/Bedrock installation discovery, authentication, runtime management, content providers and Minecraft launch are not implemented.
+
+Filesystem work runs on Tauri's blocking worker pool. Restore requires a successful preview and a destination that does not already exist; the core rechecks the destination before writing.
 
 ## Build outputs
 
@@ -20,7 +22,7 @@ The workflow also uploads SHA-256 checksum files. Build artifacts are unsigned C
 - Node.js 24 and npm.
 - Tauri CLI 2.13.0.
 - Windows: Microsoft C++ Build Tools and WebView2.
-- Linux: WebKitGTK 4.1, GTK, OpenSSL, AppIndicator, librsvg, xdo and build tools.
+- Linux build: WebKitGTK 4.1, GTK, OpenSSL, AppIndicator, librsvg, xdo and build tools. At runtime, file dialogs use XDG Desktop Portal; provide a desktop portal backend and Zenity.
 
 The Linux package job uses Ubuntu 22.04 as the baseline. Build AppImages on the oldest intended supported system with WebKitGTK 4.1; a newer build host can raise the glibc compatibility floor.
 

@@ -1,6 +1,16 @@
 # Nexora Desktop
 
-This directory contains the initial Tauri 2 desktop shell. The current UI is a foundation/status screen; it does not yet manage installations, launch Minecraft, or invoke the shared Rust core.
+Nexora Desktop is a Tauri 2 application connected to the shared Rust Core for local backup operations.
+
+## Current functionality
+
+- Create a portable Nexora ZIP backup from a user-selected folder.
+- Verify the backup manifest, file entries, sizes and SHA-256 digests.
+- Preview restore into a new folder and explicitly confirm the operation.
+- Run filesystem-intensive work on a blocking worker so the UI event loop remains responsive.
+- Refuse existing restore destinations; no existing files are overwritten.
+
+Java/Bedrock installation discovery, account authentication, runtime management and game launch are not implemented yet. The desktop backup workflow is not a Minecraft launcher runtime.
 
 ## Local build
 
@@ -8,7 +18,7 @@ Requirements:
 
 - Rust 1.100.1 (pinned by the repository).
 - Node.js 24 and npm.
-- Tauri v2 system prerequisites for the host OS.
+- Tauri v2 system prerequisites for the host OS. Linux runtime dialogs use XDG Desktop Portal and require a portal backend plus Zenity.
 - Tauri CLI 2.13.0.
 
 Install the CLI:

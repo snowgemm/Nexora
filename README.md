@@ -34,7 +34,7 @@ The Rust core should expose a small, stable API. Android-specific operations rem
 
 ### Desktop build artifacts
 
-The Tauri 2 desktop shell is currently a packaging foundation. It does not yet launch Minecraft or manage Java/Bedrock installations. Windows CI produces an NSIS setup EXE. Linux CI produces a Debian DEB and portable AppImage from an Ubuntu 22.04 baseline. Android CI uploads the debug APK and an unsigned release APK with SHA-256 checksums. The unsigned release APK requires a trusted release signature before distribution. See [docs/desktop-packaging.md](docs/desktop-packaging.md).
+The Tauri 2 desktop app is connected to the shared Rust Core for local backup creation, archive verification, restore preview and restore into a new folder. It does not yet launch Minecraft or manage Java/Bedrock installations. Windows CI produces an NSIS setup EXE. Linux CI produces a Debian DEB and portable AppImage from an Ubuntu 22.04 baseline. Android CI uploads the debug APK and an unsigned release APK with SHA-256 checksums. The unsigned release APK requires a trusted release signature before distribution. See [docs/desktop-packaging.md](docs/desktop-packaging.md).
 
 ## Edition support goals
 
@@ -93,7 +93,7 @@ Nexora/
 └── LICENSE
 ```
 
-A minimal Tauri 2 desktop shell now exists under `apps/desktop` and is used to validate Windows and Linux packaging; it is not yet connected to Java/Bedrock launch providers or the shared application API. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app does not install Minecraft. It can detect and open an already-installed Android Bedrock package after an explicit user action; desktop launch and Java runtime workflows remain unimplemented.
+The Tauri 2 desktop app under `apps/desktop` is connected to Rust Core backup and restore operations; Java/Bedrock launch providers and installation management remain unimplemented. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app does not install Minecraft. It can detect and open an already-installed Android Bedrock package after an explicit user action; desktop launch and Java runtime workflows remain unimplemented.
 
 ## Development principles
 
