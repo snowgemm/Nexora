@@ -79,6 +79,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add multi-select APK preflight with binary-manifest split role parsing and package/version/current-signer/duplicate-content checks; it does not claim full installability.
 - [ ] Validate base/feature/configuration fixtures and split dependency rules on Android devices/emulators; compare results with PackageInstaller using harmless test apps.
 - [ ] Delegate package installation to Android's package installer with system confirmation.
+- [x] Add metadata-only discovery for user-selected Bedrock world folders; it identifies level.dat + db/ and reads optional levelname.txt with a 4 KiB bound.
 - [ ] Import/export worlds and supported pack formats through tested SAF provider operations.
 - [x] Implement provider-backed restore into a new SAF child folder with preflight validation and best-effort rollback for partial failures; external provider validation remains open.
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.OperationCanceledException
 import android.os.CancellationSignal
 import android.os.StatFs
 import android.os.SystemClock
@@ -15,6 +16,11 @@ import com.snowgemm.nexora.packages.ApkSplitSetValidator
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
 import com.snowgemm.nexora.packages.BedrockPackageMetadata
+import com.snowgemm.nexora.packages.BedrockWorldChild
+import com.snowgemm.nexora.packages.BedrockWorldScanReport
+import com.snowgemm.nexora.packages.BedrockWorldScanner
+import com.snowgemm.nexora.packages.BedrockWorldSummary
+import com.snowgemm.nexora.saf.SafDocument
 import com.snowgemm.nexora.saf.SafDocumentGateway
 import com.snowgemm.nexora.saf.SafImportLimits
 import com.snowgemm.nexora.saf.SafPersistedGrant
@@ -135,6 +141,93 @@ internal class NexoraOperations(context: Context) {
             }
         }
         return detector.detect()
+    }
+
+    fun scanBedrockWorlds(
+        grant: SafPersistedGrant,
+        cancellationSignal: CancellationSignal,
+        onStatus: (String) -> Unit
+    ): BedrockWorldScanReport {
+        val gateway = SafTreeGateway(applicationContext, grant)
+        onStatus("Reading the selected worlds folder…")
+        val rootChildren = gateway.listChildren(
+            cancellationSignal = cancellationSignal,
+            maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES
+        )
+        val directories = rootChildren.filter { it.isDirectory }
+        val foldersToScan = directories.take(BedrockWorldScanner.MAX_WORLD_FOLDERS_TO_SCAN)
+        val worlds = ArrayList<BedrockWorldSummary>()
+
+        foldersToScan.forEachIndexed { index, folder ->
+            cancellationSignal.throwIfCanceled()
+            onStatus("Checking world folder ${index + 1} of ${foldersToScan.size}…")
+            val children = gateway.listChildren(
+                parentDocumentUri = folder.uri,
+                cancellationSignal = cancellationSignal,
+                maxChildren = BedrockWorldScanner.MAX_CHILD_ENTRIES_PER_WORLD
+            )
+            val candidate = BedrockWorldScanner.identify(
+                folderName = folder.displayName,
+                children = children.map { BedrockWorldChild(it.displayName, it.isDirectory) }
+            ) ?: return@forEachIndexed
+
+            val nameDocument = children.firstOrNull {
+                !it.isDirectory && it.displayName.equals("levelname.txt", ignoreCase = true)
+            }
+            val displayName = nameDocument?.let {
+                readBedrockWorldName(it, candidate.folderName, cancellationSignal)
+            } ?: candidate.folderName
+            worlds += candidate.copy(displayName = displayName)
+        }
+
+        cancellationSignal.throwIfCanceled()
+        return BedrockWorldScanReport(
+            worlds = worlds.sortedBy { it.displayName.lowercase(java.util.Locale.ROOT) },
+            scannedFolders = foldersToScan.size,
+            skippedFolders = directories.size - foldersToScan.size
+        )
+    }
+
+    private fun readBedrockWorldName(
+        document: SafDocument,
+        fallback: String,
+        cancellationSignal: CancellationSignal
+    ): String {
+        if (document.sizeBytes != null &&
+            document.sizeBytes !in 0..BedrockWorldScanner.MAX_LEVEL_NAME_BYTES.toLong()
+        ) {
+            return fallback
+        }
+
+        return try {
+            val input = applicationContext.contentResolver.openInputStream(document.uri)
+                ?: return fallback
+            input.use { source ->
+                val buffer = ByteArray(BedrockWorldScanner.MAX_LEVEL_NAME_BYTES + 1)
+                var count = 0
+                while (count < buffer.size) {
+                    cancellationSignal.throwIfCanceled()
+                    val read = source.read(buffer, count, buffer.size - count)
+                    if (read < 0) break
+                    if (read == 0) {
+                        val single = source.read()
+                        if (single < 0) break
+                        buffer[count++] = single.toByte()
+                    } else {
+                        count += read
+                    }
+                }
+                if (count > BedrockWorldScanner.MAX_LEVEL_NAME_BYTES) {
+                    fallback
+                } else {
+                    BedrockWorldScanner.readDisplayName(buffer.copyOf(count), fallback)
+                }
+            }
+        } catch (cancelled: OperationCanceledException) {
+            throw cancelled
+        } catch (_: Exception) {
+            fallback
+        }
     }
 
     fun inspectApk(

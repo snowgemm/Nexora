@@ -16,7 +16,7 @@ Implemented in `apps/android/saf`:
 - Entry, file-count, per-file, total-byte, depth, and free-space-reserve limits; cancellation checks; duplicate/case-collision and reserved-path rejection.
 - JVM unit tests for portable paths, transfer budgets, progress, cancellation, and limit validation; Android SDK/Gradle CI builds and tests the library.
 
-Implemented outside this library: Compose backup/verify/restore controls, `NexoraOperations`, and JNI Core create/verify/plan/restore methods. Not implemented yet: local DocumentsProvider instrumentation tests, process-death/low-storage device validation, and physical-device/provider matrix.
+Implemented outside this library: Compose backup/verify/restore controls, `NexoraOperations`, JNI Core create/verify/plan/restore methods, and a Bedrock world metadata scanner that uses this library's tree listing boundary. Not implemented yet: local DocumentsProvider instrumentation tests, process-death/low-storage device validation, and physical-device/provider matrix.
 
 ## 1. Decision
 
@@ -60,7 +60,13 @@ On Android 11 (API 30) and later, ACTION_OPEN_DOCUMENT_TREE cannot grant access 
 - Android/data/ and its descendants;
 - Android/obb/ and its descendants.
 
-Therefore Nexora must not promise direct access to Minecraft's app-private Bedrock data, worlds, or packs when Android denies access. Availability depends on Android version, device/provider behavior, and where the user-selected content actually resides. Provide supported import/export flows using files or folders the user can select; report inaccessible locations clearly.
+Therefore Nexora must not promise direct access to Minecraft's app-private Bedrock data, worlds, or packs when Android denies access. The world scanner works only for a folder that the system picker allows the user to grant, such as an accessible external worlds directory; it does not attempt to bypass Android/data restrictions. Availability depends on Android version, device/provider behavior, and where the user-selected content actually resides. Provide supported import/export flows using files or folders the user can select; report inaccessible locations clearly.
+
+### Bedrock world metadata discovery
+
+The Android app layer uses a separate, read-only persisted SAF tree grant for a folder that directly contains world folders. It bounds the root listing to 5,000 entries, scans at most 256 child directories, and limits each world-folder listing to 2,048 entries. A folder is shown as a world candidate only when it contains a regular `level.dat` file and a `db/` directory. Nexora may read `levelname.txt` up to 4 KiB for a display name and notes optional `world_icon.jpeg`, `behavior_packs/`, and `resource_packs/` markers.
+
+The scanner does not open the LevelDB files, parse or modify `level.dat`, copy worlds, or inspect pack contents. A candidate is a folder-structure match, not a guarantee that the world is valid, intact, compatible, or loadable. The feature covers only the folder the user can grant through the system picker; Android 11+ blocks SAF access to `Android/data` and `Android/obb` and their descendants.
 
 ## 4. Initial file workflows
 
@@ -112,9 +118,12 @@ The JNI calls are synchronous and must run on `Dispatchers.IO`. SAF transfer sta
 - Test low-storage conditions and process death during staging and restore.
 - Verify that failed provider restores never overwrite pre-existing user documents.
 - Test on real devices and at least one non-local provider; provider behavior must not be inferred from the emulator alone.
-- Verify Bedrock world import/export only for locations and routes that are actually user-accessible on the tested Android versions.
+- Verify Bedrock world discovery, import and export only for locations and routes that are actually user-accessible on the tested Android versions; the metadata scanner is implemented, but provider and device validation remains open.
 
 ## References
+
+- Android Developers, https://developer.android.com/training/data-storage/shared/documents-files
+- Microsoft Learn, https://learn.microsoft.com/en-us/minecraft/creator/documents/createaworldtemplate?view=minecraft-bedrock-stable
 
 - Android Developers, https://developer.android.com/training/data-storage/shared/documents-files
 - Android Developers, https://developer.android.com/reference/android/content/Intent

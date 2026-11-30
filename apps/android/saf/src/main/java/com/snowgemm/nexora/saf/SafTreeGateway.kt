@@ -42,8 +42,12 @@ class SafTreeGateway(
 
     fun listChildren(
         parentDocumentUri: Uri? = null,
-        cancellationSignal: CancellationSignal? = null
+        cancellationSignal: CancellationSignal? = null,
+        maxChildren: Int = MAX_QUERY_ENTRIES
     ): List<SafDocument> {
+        require(maxChildren in 1..MAX_QUERY_ENTRIES) {
+            "maxChildren must be between 1 and $MAX_QUERY_ENTRIES"
+        }
         requireReadAccess()
         val parentId = if (parentDocumentUri == null) {
             DocumentsContract.getTreeDocumentId(grant.uri)
@@ -60,7 +64,7 @@ class SafTreeGateway(
         val children = queryChildren(
             parentDocumentId = parentId,
             cancellationSignal = cancellationSignal,
-            maxChildren = MAX_QUERY_ENTRIES
+            maxChildren = maxChildren
         )
         synchronized(knownDocumentIdsLock) {
             children.forEach { child -> knownDocumentIds.add(child.documentId) }

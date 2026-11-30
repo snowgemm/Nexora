@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.snowgemm.nexora.NexoraOperations
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
+import com.snowgemm.nexora.packages.BedrockWorldScanner
+import com.snowgemm.nexora.packages.BedrockWorldSummary
 import com.snowgemm.nexora.core.NexoraNative
 import com.snowgemm.nexora.formatBytes
 import com.snowgemm.nexora.saf.CreateDocumentContract
@@ -60,6 +62,8 @@ import kotlinx.coroutines.withContext
 private const val STORAGE_PREFS = "nexora_storage"
 private const val TREE_URI_KEY = "tree_uri"
 private const val TREE_FLAGS_KEY = "tree_flags"
+private const val WORLDS_TREE_URI_KEY = "bedrock_worlds_tree_uri"
+private const val WORLDS_TREE_FLAGS_KEY = "bedrock_worlds_tree_flags"
 
 @Composable
 fun NexoraApp() {
@@ -85,9 +89,20 @@ fun NexoraApp() {
     var isCheckingBedrock by remember { mutableStateOf(false) }
     var bedrockCheckError by remember { mutableStateOf<String?>(null) }
     var bedrockLaunchError by remember { mutableStateOf<String?>(null) }
+    var worldsFolderConnected by remember { mutableStateOf(false) }
+    var isConnectingWorldsFolder by remember { mutableStateOf(false) }
+    var worldsFolderError by remember { mutableStateOf<String?>(null) }
+    var bedrockWorlds by remember { mutableStateOf<List<BedrockWorldSummary>>(emptyList()) }
+    var isScanningWorlds by remember { mutableStateOf(false) }
+    var worldScanStatus by remember { mutableStateOf<String?>(null) }
+    var worldScanError by remember { mutableStateOf<String?>(null) }
+    var activeWorldScanCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
 
     DisposableEffect(Unit) {
-        onDispose { activeCancellation?.cancel() }
+        onDispose {
+            activeCancellation?.cancel()
+            activeWorldScanCancellation?.cancel()
+        }
     }
 
     fun startOperation(
@@ -158,6 +173,54 @@ fun NexoraApp() {
                     storageMessage = failure.message ?: "Could not read the selected folder."
                 }
                 isLoading = false
+            }
+        }
+    }
+
+    val worldsFolderPicker = rememberLauncherForActivityResult(PickTreeContract()) { selection ->
+        if (selection != null) {
+            scope.launch {
+                isConnectingWorldsFolder = true
+                worldsFolderError = null
+                val previous = readWorldsGrant(context)
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val grant = SafPersistedGrant.persist(
+                            resolver = context.contentResolver,
+                            selection = selection,
+                            requireRead = true,
+                            requireTree = true
+                        )
+                        try {
+                            val count = SafTreeGateway(context, grant).listChildren(
+                                maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES
+                            ).size
+                            saveWorldsGrant(context, grant.uriString, grant.modeFlags)
+                            previous?.takeIf { it.first != grant.uriString }?.let { old ->
+                                runCatching {
+                                    context.contentResolver.releasePersistableUriPermission(
+                                        android.net.Uri.parse(old.first),
+                                        old.second
+                                    )
+                                }
+                            }
+                            count
+                        } catch (failure: Exception) {
+                            runCatching { grant.release(context.contentResolver) }
+                            throw failure
+                        }
+                    }
+                }
+                result.onSuccess { count ->
+                    worldsFolderConnected = true
+                    worldsFolderError = null
+                    bedrockWorlds = emptyList()
+                    worldScanError = null
+                    worldScanStatus = "Folder connected • $count direct entries available."
+                }.onFailure { failure ->
+                    worldsFolderError = failure.message ?: "Could not access the selected worlds folder."
+                }
+                isConnectingWorldsFolder = false
             }
         }
     }
@@ -306,6 +369,81 @@ fun NexoraApp() {
         }
     }
 
+    fun scanBedrockWorlds() {
+        if (isScanningWorlds) return
+        val saved = readWorldsGrant(context)
+        if (saved == null) {
+            worldsFolderError = "Choose an accessible folder that directly contains Bedrock world folders."
+            return
+        }
+
+        val cancellationSignal = CancellationSignal()
+        activeWorldScanCancellation = cancellationSignal
+        scope.launch {
+            isScanningWorlds = true
+            worldsFolderError = null
+            worldScanError = null
+            worldScanStatus = "Preparing world scan…"
+            try {
+                val report = withContext(Dispatchers.IO) {
+                    operations.scanBedrockWorlds(
+                        grant = SafPersistedGrant(
+                            uriString = saved.first,
+                            modeFlags = saved.second,
+                            isTree = true
+                        ),
+                        cancellationSignal = cancellationSignal,
+                        onStatus = { message ->
+                            scope.launch { worldScanStatus = message }
+                        }
+                    )
+                }
+                bedrockWorlds = report.worlds
+                val limitNote = if (report.skippedFolders > 0) {
+                    " • ${report.skippedFolders} folder(s) skipped by the scan limit"
+                } else {
+                    ""
+                }
+                worldScanStatus = if (report.worlds.isEmpty()) {
+                    "Scanned ${report.scannedFolders} folder(s); no Bedrock world candidates found$limitNote."
+                } else {
+                    "Found ${report.worlds.size} world candidate(s) in ${report.scannedFolders} folder(s)$limitNote."
+                }
+            } catch (_: OperationCanceledException) {
+                worldScanStatus = "World scan cancelled."
+            } catch (cancelled: CancellationException) {
+                worldScanStatus = "World scan cancelled."
+                throw cancelled
+            } catch (failure: Exception) {
+                worldScanError = failure.message ?: "Could not scan the selected worlds folder."
+            } finally {
+                activeWorldScanCancellation = null
+                isScanningWorlds = false
+            }
+        }
+    }
+
+    fun disconnectWorldsFolder() {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                readWorldsGrant(context)?.let { (uri, flags) ->
+                    runCatching {
+                        context.contentResolver.releasePersistableUriPermission(
+                            android.net.Uri.parse(uri),
+                            flags
+                        )
+                    }
+                }
+                clearWorldsGrant(context)
+            }
+            worldsFolderConnected = false
+            bedrockWorlds = emptyList()
+            worldScanStatus = null
+            worldScanError = null
+            worldsFolderError = null
+        }
+    }
+
     fun openBedrock() {
         bedrockLaunchError = null
         val launchIntent = activityContext.packageManager.getLaunchIntentForPackage(
@@ -345,6 +483,30 @@ fun NexoraApp() {
         refreshBedrockStatus()
         coreVersion = withContext(Dispatchers.IO) {
             NexoraNative.coreVersionOrNull()
+        }
+
+        val savedWorlds = readWorldsGrant(context)
+        if (savedWorlds != null) {
+            val restoredWorldsFolder = withContext(Dispatchers.IO) {
+                runCatching {
+                    val grant = SafPersistedGrant(
+                        uriString = savedWorlds.first,
+                        modeFlags = savedWorlds.second,
+                        isTree = true
+                    )
+                    SafTreeGateway(context, grant).listChildren(
+                        maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES
+                    ).size
+                }
+            }
+            restoredWorldsFolder.onSuccess { count ->
+                worldsFolderConnected = true
+                worldScanStatus = "Saved worlds folder restored • $count direct entries available."
+            }.onFailure {
+                clearWorldsGrant(context)
+                worldsFolderConnected = false
+                worldsFolderError = "World folder permission expired. Select the folder again."
+            }
         }
 
         val saved = readGrant(context)
@@ -393,6 +555,20 @@ fun NexoraApp() {
                 launchError = bedrockLaunchError,
                 onOpen = ::openBedrock,
                 onCheckAgain = { scope.launch { refreshBedrockStatus() } }
+            )
+            SectionLabel("WORLD LIBRARY")
+            BedrockWorldsCard(
+                isConnected = worldsFolderConnected,
+                isConnecting = isConnectingWorldsFolder,
+                isScanning = isScanningWorlds,
+                worlds = bedrockWorlds,
+                status = worldScanStatus,
+                folderError = worldsFolderError,
+                scanError = worldScanError,
+                onChooseFolder = { worldsFolderPicker.launch(null) },
+                onDisconnect = ::disconnectWorldsFolder,
+                onScan = ::scanBedrockWorlds,
+                onCancel = { activeWorldScanCancellation?.cancel() }
             )
             SectionLabel("YOUR LIBRARY")
             StorageCard(
@@ -610,6 +786,147 @@ private fun BedrockCard(
             }
             Text(
                 text = "Reads only the package ID and version metadata. It does not access Minecraft's private data or verify ownership. Opening the game happens only after you tap Open Minecraft.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun BedrockWorldsCard(
+    isConnected: Boolean,
+    isConnecting: Boolean,
+    isScanning: Boolean,
+    worlds: List<BedrockWorldSummary>,
+    status: String?,
+    folderError: String?,
+    scanError: String?,
+    onChooseFolder: () -> Unit,
+    onDisconnect: () -> Unit,
+    onScan: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Bedrock worlds",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = if (isConnected) {
+                    "A user-selected worlds folder is connected."
+                } else {
+                    "Choose an accessible folder that directly contains your world folders."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onChooseFolder,
+                    enabled = !isConnecting && !isScanning,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (isConnecting) "Connecting…" else if (isConnected) "Change folder" else "Choose folder")
+                }
+                if (isConnected) {
+                    OutlinedButton(
+                        onClick = onDisconnect,
+                        enabled = !isConnecting && !isScanning
+                    ) {
+                        Text("Disconnect")
+                    }
+                }
+            }
+            if (isConnected && !isScanning) {
+                Button(
+                    onClick = onScan,
+                    enabled = !isConnecting,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Scan worlds")
+                }
+            }
+            if (isScanning) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.height(22.dp),
+                        strokeWidth = 2.dp
+                    )
+                    OutlinedButton(onClick = onCancel) {
+                        Text("Cancel scan")
+                    }
+                }
+            }
+            if (status != null) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (folderError != null || scanError != null) {
+                Text(
+                    text = folderError ?: scanError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            worlds.take(12).forEach { world ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = world.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    val metadata = buildList {
+                        if (world.hasWorldIcon) add("Icon")
+                        if (world.hasBehaviorPacks) add("Behavior packs")
+                        if (world.hasResourcePacks) add("Resource packs")
+                    }.joinToString(" • ")
+                    if (metadata.isNotEmpty()) {
+                        Text(
+                            text = metadata,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (world.folderName != world.displayName) {
+                        Text(
+                            text = "Folder: ${world.folderName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (worlds.size > 12) {
+                Text(
+                    text = "${worlds.size - 12} more world(s) not shown.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "Metadata-only scan: Nexora checks level.dat and db/, and reads levelname.txt with a 4 KiB limit. It does not open the world database or modify files. Android may block Android/data and private app folders.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -891,5 +1208,27 @@ private fun clearGrant(context: Context) {
         .edit()
         .remove(TREE_URI_KEY)
         .remove(TREE_FLAGS_KEY)
+        .apply()
+}
+
+private fun saveWorldsGrant(context: Context, uriString: String, modeFlags: Int) {
+    context.getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(WORLDS_TREE_URI_KEY, uriString)
+        .putInt(WORLDS_TREE_FLAGS_KEY, modeFlags)
+        .apply()
+}
+
+private fun readWorldsGrant(context: Context): Pair<String, Int>? {
+    val preferences = context.getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
+    val uri = preferences.getString(WORLDS_TREE_URI_KEY, null) ?: return null
+    return uri to preferences.getInt(WORLDS_TREE_FLAGS_KEY, 0)
+}
+
+private fun clearWorldsGrant(context: Context) {
+    context.getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .remove(WORLDS_TREE_URI_KEY)
+        .remove(WORLDS_TREE_FLAGS_KEY)
         .apply()
 }
