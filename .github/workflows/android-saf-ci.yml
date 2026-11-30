@@ -61,7 +61,9 @@ jobs:
           echo "ANDROID_NDK_ROOT=$NDK_HOME" >> "$GITHUB_ENV"
 
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.1 --profile minimal
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
 
       - name: Install Android Rust targets
         run: rustup target add --toolchain 1.100.1 aarch64-linux-android x86_64-linux-android
