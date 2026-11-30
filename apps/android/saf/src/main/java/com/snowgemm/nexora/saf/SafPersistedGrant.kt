@@ -3,7 +3,6 @@ package com.snowgemm.nexora.saf
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
 import java.io.IOException
 
 /**
@@ -65,7 +64,7 @@ data class SafPersistedGrant(
                 requireWrite = requireWrite
             )
 
-            val isTree = DocumentsContract.isTreeUri(selection.uri)
+            val isTree = selection.uri.isTreeDocumentUri()
             if (requireTree && !isTree) {
                 throw IllegalArgumentException("A directory tree URI is required")
             }

@@ -86,6 +86,11 @@ jobs:
             :app:assembleRelease \
             --no-daemon --stacktrace
 
+      - name: Print Android Lint reports on failure
+        if: failure()
+        run: |
+          find apps/android -type f -path "*/lint-results-*.txt" -print -exec cat {} +
+
       - name: Verify JNI exports and APK packaging
         working-directory: apps/android
         run: |

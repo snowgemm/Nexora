@@ -32,7 +32,7 @@ class SafTreeGateway(
     init {
         if (grant.uri.scheme != "content" ||
             !grant.isTree ||
-            !DocumentsContract.isTreeUri(grant.uri)
+            !grant.uri.isTreeDocumentUri()
         ) {
             throw IllegalArgumentException("A persisted SAF tree grant is required")
         }
@@ -502,7 +502,7 @@ class SafTreeGateway(
     private fun requireSameTree(uri: Uri) {
         if (uri.scheme != "content" ||
             uri.authority != grant.uri.authority ||
-            !DocumentsContract.isTreeUri(uri) ||
+            !uri.isTreeDocumentUri() ||
             DocumentsContract.getTreeDocumentId(uri) != DocumentsContract.getTreeDocumentId(grant.uri)
         ) {
             throw IllegalArgumentException("Document URI is outside the selected SAF tree")
