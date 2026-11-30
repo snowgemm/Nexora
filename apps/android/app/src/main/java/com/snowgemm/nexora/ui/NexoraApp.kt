@@ -187,6 +187,17 @@ fun NexoraApp() {
         }
     }
 
+    val apkPicker = rememberLauncherForActivityResult(
+        PickDocumentContract()
+    ) { selection ->
+        if (selection != null) {
+            val started = startOperation("Preparing APK inspection…") { onStatus, cancellationSignal ->
+                operations.inspectApk(selection, onStatus, cancellationSignal)
+            }
+            if (!started) operationError = "Another operation is already running."
+        }
+    }
+
     val restoreDestinationPicker = rememberLauncherForActivityResult(PickTreeContract()) { destination ->
         val sourceSelection = pendingRestoreSelection
         val sourceGrant = pendingRestoreGrant
@@ -368,7 +379,12 @@ fun NexoraApp() {
                 error = operationError,
                 onCancel = {
                     activeCancellation?.cancel()
-                    operationStatus = "Stopping after the current Rust Core step…"
+                    operationStatus = "Stopping after the current operation boundary…"
+                },
+                onInspectApk = {
+                    apkPicker.launch(
+                        arrayOf("application/vnd.android.package-archive", "application/octet-stream")
+                    )
                 },
                 onCreateBackup = {
                     backupPicker.launch(
@@ -599,6 +615,7 @@ private fun OperationsCard(
     result: String?,
     error: String?,
     onCancel: () -> Unit,
+    onInspectApk: () -> Unit,
     onCreateBackup: () -> Unit,
     onVerifyBackup: () -> Unit,
     onRestoreBackup: () -> Unit
@@ -620,9 +637,33 @@ private fun OperationsCard(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Create a verified backup, check an existing archive, or restore it into a new folder.",
+                text = "Inspect one selected APK, create a verified backup, verify an archive, or restore into a new folder.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "PACKAGE INSPECTION",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+            OutlinedButton(
+                onClick = onInspectApk,
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Inspect APK metadata")
+            }
+            Text(
+                text = "Reads package metadata and certificate fingerprints. This is not a malware or trust assessment.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "BACKUP & RESTORE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
             )
             if (isBusy) {
                 Row(

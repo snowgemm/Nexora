@@ -4,7 +4,7 @@
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. The project aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation, and licensing constraints.
 
-> **Project status: foundation / pre-alpha.** The shared Rust core has typed installation models, SQLite metadata persistence, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine. The Android app now has a Compose shell, user-granted SAF folder access, and JNI calls into Rust Core for backup creation, archive verification, restore planning, and new-directory restore. The app can create and export a backup, verify a selected archive, and restore it into a new folder in a user-selected SAF destination. Provider restore uses best-effort cleanup rather than an atomic transaction; synchronous Rust calls cannot be interrupted mid-call. Emulator/physical-device and external DocumentsProvider validation remain open. Nexora still has no Minecraft installer, game runtime, APK inspector, or release.
+> **Project status: foundation / pre-alpha.** The shared Rust core has typed installation models, SQLite metadata persistence, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine. The Android app now has a Compose shell, user-granted SAF folder access, and JNI calls into Rust Core for backup creation, archive verification, restore planning, and new-directory restore. The app can create and export a backup, verify a selected archive, and restore it into a new folder in a user-selected SAF destination. Provider restore uses best-effort cleanup rather than an atomic transaction; synchronous Rust calls cannot be interrupted mid-call. Emulator/physical-device and external DocumentsProvider validation remain open. The Android app now includes an initial single-APK inspector for package identity, version/SDK metadata, native ABI entries, APK SHA-256 and signing-certificate fingerprints. Android API 36+ can perform the documented v2-or-newer signature-verification path; older Android versions report certificate metadata without claiming cryptographic verification. Split-set validation, Minecraft installation, game runtime and release builds remain open.
 
 ## Vision
 
@@ -112,6 +112,12 @@ The library currently contains typed edition/platform/installation models, SQLit
 ## Android app build
 
 The Android app is a native Compose module. Rust is built separately as a JNI shared library and packaged from `apps/android/app/src/main/jniLibs`; generated `.so` files are intentionally ignored by Git. Use `scripts/build-android-native.sh` before the Gradle build. The script targets 64-bit ARM phones and x86-64 emulators. The app remains usable without the native library, but reports the Rust bridge as unavailable.
+
+### Android APK inspection
+
+Choose one APK through the Android system document picker. Nexora copies it into bounded app-private staging, asks Android PackageManager to parse its package metadata, scans ZIP entry names for native library ABIs without extracting them, calculates an APK SHA-256 digest, and reports signing-certificate SHA-256 fingerprints. On Android API 36 and later it also uses `PackageManager.getVerifiedSigningInfo` with APK Signature Scheme v2 as the minimum accepted scheme. On earlier Android versions, the app reports certificate metadata only and does not claim signature verification.
+
+This first slice inspects one APK at a time. It does not validate a complete split-APK set, determine provenance or licensing, detect malware, or guarantee installability. Package installation is not part of this feature.
 
 ### Android backup operations
 

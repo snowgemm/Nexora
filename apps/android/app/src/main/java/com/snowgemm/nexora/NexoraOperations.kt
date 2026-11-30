@@ -6,6 +6,7 @@ import android.os.StatFs
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import com.snowgemm.nexora.core.NexoraNative
+import com.snowgemm.nexora.packages.ApkPackageInspector
 import com.snowgemm.nexora.saf.SafDocumentGateway
 import com.snowgemm.nexora.saf.SafImportLimits
 import com.snowgemm.nexora.saf.SafPersistedGrant
@@ -106,6 +107,31 @@ internal class NexoraOperations(context: Context) {
         } finally {
             archive?.delete()
             snapshot?.close()
+        }
+    }
+
+    fun inspectApk(
+        selection: SafPickerSelection,
+        onStatus: (String) -> Unit,
+        cancellationSignal: CancellationSignal
+    ): String {
+        cancellationSignal.throwIfCanceled()
+        onStatus("Copying the selected APK into private staging…")
+        val stagedApk = SafDocumentGateway(applicationContext).importDocumentToWorkspace(
+            selection = selection,
+            displayName = "selected-package.apk",
+            maxBytes = 1024L * 1024 * 1024,
+            cancellationSignal = cancellationSignal
+        )
+        try {
+            cancellationSignal.throwIfCanceled()
+            onStatus("Reading package manifest, native ABI entries and signing metadata…")
+            val report = ApkPackageInspector(applicationContext.packageManager)
+                .inspect(stagedApk.file, cancellationSignal)
+            cancellationSignal.throwIfCanceled()
+            return report.formatSummary(stagedApk.bytesCopied)
+        } finally {
+            stagedApk.close()
         }
     }
 

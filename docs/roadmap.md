@@ -73,7 +73,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Build the first Compose application shell with a library landing screen, storage status, and Core bridge status.
 - [x] Implement the first user-granted file/folder access layer and connect it to the Compose screen; real provider and device validation remains open.
 - [ ] Detect installed Bedrock package metadata where Android permits.
-- [ ] Inspect user-selected APK packages and report metadata/signature status.
+- [x] Add single-APK metadata inspection for package identity, version/SDK, native ABI entries, APK SHA-256 and signing-certificate fingerprints; use Android API 36+ verified-signing API where available.
+- [ ] Validate the inspector against harmless APK fixtures on Android devices and emulators; older Android versions intentionally report certificate metadata without a cryptographic-verification claim.
 - [ ] Add supported split-package inspection after format validation.
 - [ ] Delegate package installation to Android's package installer with system confirmation.
 - [ ] Import/export worlds and supported pack formats through tested SAF provider operations.
