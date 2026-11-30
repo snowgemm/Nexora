@@ -26,11 +26,14 @@ internal data class ApkInspectionReport(
     val versionCode: Long,
     val minSdkVersion: Int?,
     val targetSdkVersion: Int,
-    val splitNames: List<String>,
+    val manifestSplitName: String?,
+    val configForSplit: String?,
+    val isFeatureSplit: Boolean?,
     val nativeAbis: Set<String>,
     val deviceAbis: List<String>,
     val apkSha256: String,
     val certificateSha256: List<String>,
+    val currentSignerSha256: Set<String>,
     val signatureVerification: ApkSignatureVerification,
     val signatureVerificationDetail: String
 ) {
@@ -42,9 +45,15 @@ internal data class ApkInspectionReport(
         appendLine("Minimum Android SDK: " + (minSdkVersion?.toString() ?: "not exposed on this Android version"))
         appendLine("Target Android SDK: " + targetSdkVersion)
         appendLine("File size: " + fileSizeBytes + " bytes")
+        appendLine("Manifest split name: " + (manifestSplitName ?: "(base APK)"))
+        appendLine("Configuration target: " + (configForSplit ?: "not declared"))
         appendLine(
-            "Split names reported for this file: " +
-                if (splitNames.isEmpty()) "none" else splitNames.joinToString()
+            "Split role: " + when {
+                manifestSplitName == null -> "base"
+                isFeatureSplit == true -> "feature"
+                isFeatureSplit == false -> "configuration"
+                else -> "unknown split type"
+            }
         )
         appendLine(
             "Native ABIs in this APK: " +
@@ -60,15 +69,16 @@ internal data class ApkInspectionReport(
                     else -> "no match in this APK; another split may be required"
                 }
         )
-        appendLine("Certificate SHA-256 fingerprints:")
+        appendLine("Signing-certificate SHA-256 fingerprints (history where available):")
         if (certificateSha256.isEmpty()) {
             appendLine("  unavailable")
         } else {
             certificateSha256.forEach { appendLine("  " + it) }
         }
+        appendLine("Current signer SHA-256: " + currentSignerSha256.sorted().joinToString().ifBlank { "unavailable" })
         appendLine("Android signature verification: " + signatureVerificationDetail)
         appendLine("APK SHA-256: " + apkSha256)
-        append("Scope: one APK file only. This does not validate a split set, malware, provenance, licensing, or installability.")
+        append("Scope: metadata and one-file inspection only. This is not a malware, provenance, licensing, or installability verdict.")
     }
 }
 
@@ -98,10 +108,15 @@ internal class ApkPackageInspector(
         }.getOrDefault(packageName).ifBlank { packageName }
 
         cancellationSignal?.throwIfCanceled()
+        val manifest = ApkManifestParser.readFromApk(apk, cancellationSignal)
+        if (manifest.packageName != packageName) {
+            throw IOException("Android manifest package identity does not match PackageManager metadata")
+        }
         val archiveAbis = ApkArchiveAnalyzer.readNativeAbis(apk, cancellationSignal)
         val verification = verifyWithAndroidWhenAvailable(apk)
         val fingerprints = readCertificateFingerprints(info).toMutableSet()
         fingerprints.addAll(verification.certificateFingerprints)
+        val currentSignerFingerprints = readCurrentSignerFingerprints(info)
 
         return ApkInspectionReport(
             appLabel = label,
@@ -119,11 +134,14 @@ internal class ApkPackageInspector(
                 null
             },
             targetSdkVersion = applicationInfo.targetSdkVersion,
-            splitNames = info.splitNames?.filter(String::isNotBlank).orEmpty(),
+            manifestSplitName = manifest.splitName,
+            configForSplit = manifest.configForSplit,
+            isFeatureSplit = manifest.isFeatureSplit,
             nativeAbis = archiveAbis,
             deviceAbis = Build.SUPPORTED_ABIS.toList(),
             apkSha256 = sha256(apk, cancellationSignal),
             certificateSha256 = fingerprints.sorted(),
+            currentSignerSha256 = currentSignerFingerprints,
             signatureVerification = verification.status,
             signatureVerificationDetail = verification.detail
         )
@@ -161,6 +179,23 @@ internal class ApkPackageInspector(
         }
         return signatures.mapTo(LinkedHashSet()) { certificate ->
             sha256(certificate.toByteArray())
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readCurrentSignerFingerprints(info: PackageInfo): Set<String> {
+        val currentSigners: List<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners.orEmpty().toList()
+            } else {
+                listOfNotNull(signingInfo.signingCertificateHistory.orEmpty().lastOrNull())
+            }
+        } else {
+            info.signatures.orEmpty().toList()
+        }
+        return currentSigners.mapTo(LinkedHashSet()) { signer ->
+            sha256(signer.toByteArray())
         }
     }
 

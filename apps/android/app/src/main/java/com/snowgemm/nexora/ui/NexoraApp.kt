@@ -44,6 +44,7 @@ import com.snowgemm.nexora.formatBytes
 import com.snowgemm.nexora.saf.CreateDocumentContract
 import com.snowgemm.nexora.saf.CreateDocumentRequest
 import com.snowgemm.nexora.saf.PickDocumentContract
+import com.snowgemm.nexora.saf.PickDocumentsContract
 import com.snowgemm.nexora.saf.PickTreeContract
 import com.snowgemm.nexora.saf.SafPersistedGrant
 import com.snowgemm.nexora.saf.SafPickerSelection
@@ -188,11 +189,11 @@ fun NexoraApp() {
     }
 
     val apkPicker = rememberLauncherForActivityResult(
-        PickDocumentContract()
-    ) { selection ->
-        if (selection != null) {
-            val started = startOperation("Preparing APK inspection…") { onStatus, cancellationSignal ->
-                operations.inspectApk(selection, onStatus, cancellationSignal)
+        PickDocumentsContract()
+    ) { selections ->
+        if (!selections.isNullOrEmpty()) {
+            val started = startOperation("Preparing APK set inspection…") { onStatus, cancellationSignal ->
+                operations.inspectApkSet(selections, onStatus, cancellationSignal)
             }
             if (!started) operationError = "Another operation is already running."
         }
@@ -637,7 +638,7 @@ private fun OperationsCard(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Inspect one selected APK, create a verified backup, verify an archive, or restore into a new folder.",
+                text = "Inspect an APK or split set, create a verified backup, verify an archive, or restore into a new folder.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -652,10 +653,10 @@ private fun OperationsCard(
                 enabled = !isBusy,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Inspect APK metadata")
+                Text("Inspect APK / split set")
             }
             Text(
-                text = "Reads package metadata and certificate fingerprints. This is not a malware or trust assessment.",
+                text = "Select the base APK and any splits. Nexora checks manifest roles, package/version/signing consistency and ABI hints; it does not certify installability or safety.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

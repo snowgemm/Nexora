@@ -65,6 +65,42 @@ class PickDocumentContract : ActivityResultContract<Array<String>, SafPickerSele
     }
 }
 
+/** Opens the system document picker and allows one or more APK documents. */
+class PickDocumentsContract : ActivityResultContract<Array<String>, List<SafPickerSelection>?>() {
+    override fun createIntent(context: Context, input: Array<String>): Intent {
+        val mimeTypes = input.filter(String::isNotBlank).distinct()
+        return Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (mimeTypes.size == 1) mimeTypes.single() else "*/*"
+            if (mimeTypes.size > 1) {
+                putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+            }
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+    }
+
+    override fun parseResult(
+        resultCode: Int,
+        intent: Intent?
+    ): List<SafPickerSelection>? {
+        if (resultCode != Activity.RESULT_OK || intent == null) return null
+        val uris = LinkedHashSet<Uri>()
+        val clipData = intent.clipData
+        if (clipData != null) {
+            for (index in 0 until clipData.itemCount) {
+                clipData.getItemAt(index).uri?.let(uris::add)
+            }
+        }
+        intent.data?.let(uris::add)
+        if (uris.isEmpty()) return null
+        return uris.map { uri -> SafPickerSelection(uri, intent.flags) }
+    }
+}
+
 /** Opens the system Save As picker and returns the URI and write-grant flags. */
 class CreateDocumentContract : ActivityResultContract<CreateDocumentRequest, SafPickerSelection?>() {
     override fun createIntent(context: Context, input: CreateDocumentRequest): Intent {

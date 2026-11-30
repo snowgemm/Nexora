@@ -7,6 +7,8 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import com.snowgemm.nexora.core.NexoraNative
 import com.snowgemm.nexora.packages.ApkPackageInspector
+import com.snowgemm.nexora.packages.ApkSplitArtifact
+import com.snowgemm.nexora.packages.ApkSplitSetValidator
 import com.snowgemm.nexora.saf.SafDocumentGateway
 import com.snowgemm.nexora.saf.SafImportLimits
 import com.snowgemm.nexora.saf.SafPersistedGrant
@@ -132,6 +134,69 @@ internal class NexoraOperations(context: Context) {
             return report.formatSummary(stagedApk.bytesCopied)
         } finally {
             stagedApk.close()
+        }
+    }
+
+    fun inspectApkSet(
+        selections: List<SafPickerSelection>,
+        onStatus: (String) -> Unit,
+        cancellationSignal: CancellationSignal
+    ): String {
+        if (selections.isEmpty()) throw IOException("Select at least one APK.")
+        if (selections.size > ApkSplitSetValidator.MAX_APK_COUNT) {
+            throw IOException(
+                "Select no more than ${ApkSplitSetValidator.MAX_APK_COUNT} APK files at once."
+            )
+        }
+
+        val stagedFiles = ArrayList<com.snowgemm.nexora.saf.SafWorkspaceFile>(selections.size)
+        val artifacts = ArrayList<ApkSplitArtifact>(selections.size)
+        var totalBytes = 0L
+
+        try {
+            selections.forEachIndexed { index, selection ->
+                cancellationSignal.throwIfCanceled()
+                onStatus("Staging APK ${index + 1} of ${selections.size}…")
+                val staged = SafDocumentGateway(applicationContext).importDocumentToWorkspace(
+                    selection = selection,
+                    displayName = "selected-apk-${index + 1}.apk",
+                    maxBytes = 1024L * 1024 * 1024,
+                    cancellationSignal = cancellationSignal
+                )
+                stagedFiles += staged
+
+                if (staged.bytesCopied > ApkSplitSetValidator.MAX_TOTAL_BYTES - totalBytes) {
+                    throw IOException("The selected APK set exceeds the 3 GiB total staging limit.")
+                }
+                totalBytes += staged.bytesCopied
+
+                onStatus("Reading manifest, package identity, signer metadata and ABI for APK ${index + 1}…")
+                val report = ApkPackageInspector(applicationContext.packageManager)
+                    .inspect(staged.file, cancellationSignal)
+                artifacts += ApkSplitArtifact(
+                    displayName = "APK ${index + 1}",
+                    packageName = report.packageName,
+                    versionCode = report.versionCode,
+                    splitName = report.manifestSplitName,
+                    configForSplit = report.configForSplit,
+                    isFeatureSplit = report.isFeatureSplit,
+                    currentSignerSha256 = report.currentSignerSha256,
+                    fileSha256 = report.apkSha256,
+                    fileSizeBytes = staged.bytesCopied,
+                    nativeAbis = report.nativeAbis,
+                    signatureVerification = report.signatureVerification
+                )
+            }
+
+            cancellationSignal.throwIfCanceled()
+            onStatus("Checking base/split structure and cross-file consistency…")
+            val result = ApkSplitSetValidator.validate(
+                artifacts = artifacts,
+                deviceAbis = android.os.Build.SUPPORTED_ABIS.toSet()
+            )
+            return result.formatSummary()
+        } finally {
+            stagedFiles.asReversed().forEach { it.close() }
         }
     }
 
