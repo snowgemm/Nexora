@@ -49,7 +49,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ### Remaining
 
-- [ ] Add provider discovery descriptors, runtime capabilities and profile lifecycle contracts.
+- [x] Add provider descriptors, an in-process registry with duplicate/target checks, runtime capability declarations, and a validated profile lifecycle state machine; platform adapters and profile persistence remain open.
 - [x] Add SQLite schema v2 and a lossless v1 migration for provider IDs and opaque installation location references.
 - [x] Implement ZIP inspection and staged extraction with path, duplicate, overlap, symlink, compression and resource-limit validation.
 - [x] Add bounded operation progress, cancellation state, structured errors and guarded state transitions.

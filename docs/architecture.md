@@ -82,6 +82,24 @@ Operation history has typed kinds and statuses, bounded progress values, timesta
 
 ## 4. Provider boundaries
 
+The portable contracts live in `crates/nexora-core/src/provider.rs`:
+
+- `ProviderDescriptor` declares one stable provider ID, one exact edition/platform target, supported provider operations, and runtime capabilities.
+- `ProviderRegistry` indexes in-process descriptors by stable ID, rejects duplicate registration without replacing the original, and resolves an installation only when its provider ID, edition, and platform all match.
+- `ProviderCapability` separates installation discovery, metadata inspection, content read/write, and backup/restore support.
+- `RuntimeCapabilities` reports existing-runtime discovery, runtime provisioning, and a precise launch mode: unsupported, operating-system hand-off, or Nexora-managed process.
+- `ProfileLifecycle` validates the transitions Discovered → Registered → Active → Registered → Archived → Registered. An active profile must be deactivated before it can be archived.
+
+These are contracts and metadata, not completed platform implementations. The registry is not a dynamic plugin loader, does not execute providers, and currently has no built-in game provider registered. Adapters must register only capabilities that their implementation supports and has passed platform validation. Profile lifecycle is currently a pure in-memory state machine; persistence and enforcing one active profile across the whole library belong to the application/storage layer.
+
+Planned adapter boundaries (identifiers are examples, not registered providers):
+
+| Adapter | Target | Runtime hand-off |
+| --- | --- | --- |
+| `java.official.windows` | Java / Windows | Nexora-managed process |
+| `bedrock.android.installed` | Bedrock / Android | Android native hand-off |
+| `bedrock.windows.package` | Bedrock / Windows | Windows native hand-off |
+
 ### Java provider
 
 Owns Java-specific concerns:

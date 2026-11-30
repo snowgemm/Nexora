@@ -8,6 +8,7 @@ pub mod archive_path;
 pub mod backup;
 pub mod digest;
 pub mod model;
+pub mod provider;
 pub mod storage;
 
 pub use archive::{
@@ -24,6 +25,11 @@ pub use digest::{DigestParseError, Sha256Digest};
 pub use model::{
     GameEdition, InstallationId, InstallationLocation, InstallationProviderBinding,
     InstallationProviderId, InstallationReadiness, InstallationRecord, ModelError, Platform,
+};
+pub use provider::{
+    ProfileLifecycle, ProfileLifecycleAction, ProfileLifecycleError, ProfileLifecycleState,
+    ProviderCapabilities, ProviderCapability, ProviderDescriptor, ProviderDescriptorError,
+    ProviderRegistry, ProviderRegistryError, RuntimeCapabilities, RuntimeLaunchMode,
 };
 pub use storage::{
     OperationId, OperationIdError, OperationKind, OperationRecord, OperationStatus, Storage,
