@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths:
+      - "Cargo.toml"
+      - "crates/**"
       - "apps/desktop/**"
       - "rust-toolchain.toml"
       - ".gitignore"
@@ -11,6 +13,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "Cargo.toml"
+      - "crates/**"
       - "apps/desktop/**"
       - "rust-toolchain.toml"
       - ".gitignore"

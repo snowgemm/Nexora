@@ -1,7 +1,8 @@
 //! SQLite persistence for Nexora's local metadata and operation history.
 
 use crate::model::{
-    GameEdition, InstallationId, InstallationReadiness, InstallationRecord, ModelError, Platform,
+    GameEdition, InstallationId, InstallationLocation, InstallationProviderBinding,
+    InstallationProviderId, InstallationReadiness, InstallationRecord, ModelError, Platform,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
@@ -12,12 +13,13 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const APPLICATION_ID: i32 = 0x4E45_584F;
-const CURRENT_SCHEMA_VERSION: i32 = 1;
+const CURRENT_SCHEMA_VERSION: i32 = 2;
 const MAX_PAGE_SIZE: usize = 500;
 const MAX_MESSAGE_CHARS: usize = 1_024;
 const MAX_ERROR_CODE_CHARS: usize = 128;
 const MAX_ERROR_MESSAGE_CHARS: usize = 4_096;
-const INSTALLATION_COLUMNS: &str = "id, edition, platform, display_name, version, readiness";
+const INSTALLATION_COLUMNS: &str =
+    "id, edition, platform, display_name, version, readiness, provider_id, location_ref";
 const OPERATION_COLUMNS: &str = "id, kind, status, progress_current, progress_total, message, error_code, \
     error_message, created_at_ms, updated_at_ms, finished_at_ms";
 
@@ -314,7 +316,7 @@ impl Storage {
             .pragma_query_value(None, "user_version", |row| row.get(0))?)
     }
 
-    /// Upserts installation metadata. It never copies, moves, or deletes game files.
+    /// Upserts installation metadata without touching the referenced game files.
     pub fn save_installation(
         &mut self,
         installation: &InstallationRecord,
@@ -326,14 +328,17 @@ impl Storage {
         let now = unix_time_ms()?;
         self.connection.execute(
             "INSERT INTO installations
-             (id, edition, platform, display_name, version, readiness, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+             (id, edition, platform, display_name, version, readiness,
+              provider_id, location_ref, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
              ON CONFLICT(id) DO UPDATE SET
                 edition = excluded.edition,
                 platform = excluded.platform,
                 display_name = excluded.display_name,
                 version = excluded.version,
                 readiness = excluded.readiness,
+                provider_id = excluded.provider_id,
+                location_ref = excluded.location_ref,
                 updated_at_ms = MAX(installations.updated_at_ms + 1, excluded.updated_at_ms)",
             params![
                 installation.id.as_str(),
@@ -342,6 +347,12 @@ impl Storage {
                 installation.display_name,
                 installation.version,
                 readiness_to_db(installation.readiness),
+                installation.provider.id.as_str(),
+                installation
+                    .provider
+                    .location
+                    .as_ref()
+                    .map(InstallationLocation::as_str),
                 now
             ],
         )?;
@@ -361,11 +372,23 @@ impl Storage {
 
     pub fn list_installations(&self) -> Result<Vec<InstallationRecord>, StorageError> {
         let sql = format!(
-            "SELECT {INSTALLATION_COLUMNS} FROM installations \
-             ORDER BY display_name COLLATE NOCASE, id"
+            "SELECT {INSTALLATION_COLUMNS} FROM installations ORDER BY display_name COLLATE NOCASE, id"
         );
         let mut statement = self.connection.prepare(&sql)?;
         let rows = statement.query_map([], map_installation)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Lists only records owned by the requested provider adapter.
+    pub fn list_installations_by_provider(
+        &self,
+        provider_id: &InstallationProviderId,
+    ) -> Result<Vec<InstallationRecord>, StorageError> {
+        let sql = format!(
+            "SELECT {INSTALLATION_COLUMNS} FROM installations WHERE provider_id = ?1 ORDER BY display_name COLLATE NOCASE, id"
+        );
+        let mut statement = self.connection.prepare(&sql)?;
+        let rows = statement.query_map([provider_id.as_str()], map_installation)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -597,6 +620,14 @@ fn migrate(connection: &mut Connection) -> Result<(), StorageError> {
         ))?;
         transaction.commit()?;
     }
+
+    if version <= 1 {
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Exclusive)?;
+        transaction.execute_batch(include_str!("../migrations/0002_installation_provider.sql"))?;
+        transaction.execute_batch("PRAGMA user_version = 2;")?;
+        transaction.commit()?;
+    }
+
     Ok(())
 }
 
@@ -650,6 +681,8 @@ fn map_installation(row: &Row<'_>) -> rusqlite::Result<InstallationRecord> {
     let display_name: String = row.get(3)?;
     let version: Option<String> = row.get(4)?;
     let readiness_value: String = row.get(5)?;
+    let provider_value: String = row.get(6)?;
+    let location_value: Option<String> = row.get(7)?;
 
     let id = InstallationId::new(id_value).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(error))
@@ -673,11 +706,28 @@ fn map_installation(row: &Row<'_>) -> rusqlite::Result<InstallationRecord> {
         "unsupported" => InstallationReadiness::Unsupported,
         _ => return Err(invalid_text(5, &readiness_value)),
     };
-    InstallationRecord::new(id, edition, platform, display_name, version, readiness).map_err(
-        |error: ModelError| {
-            rusqlite::Error::FromSqlConversionFailure(3, Type::Text, Box::new(error))
-        },
+    let provider_id = InstallationProviderId::new(provider_value).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(6, Type::Text, Box::new(error))
+    })?;
+    let location = location_value
+        .map(InstallationLocation::new)
+        .transpose()
+        .map_err(|error: ModelError| {
+            rusqlite::Error::FromSqlConversionFailure(7, Type::Text, Box::new(error))
+        })?;
+
+    InstallationRecord::with_provider(
+        id,
+        edition,
+        platform,
+        display_name,
+        version,
+        readiness,
+        InstallationProviderBinding::new(provider_id, location),
     )
+    .map_err(|error: ModelError| {
+        rusqlite::Error::FromSqlConversionFailure(3, Type::Text, Box::new(error))
+    })
 }
 
 fn map_operation(row: &Row<'_>) -> rusqlite::Result<OperationRecord> {
@@ -749,7 +799,8 @@ mod tests {
         OperationStatus, Storage, StorageError,
     };
     use crate::model::{
-        GameEdition, InstallationId, InstallationReadiness, InstallationRecord, Platform,
+        GameEdition, InstallationId, InstallationLocation, InstallationProviderBinding,
+        InstallationProviderId, InstallationReadiness, InstallationRecord, Platform,
     };
     use rusqlite::Connection;
 
@@ -782,6 +833,40 @@ mod tests {
             storage.get_installation(&id).unwrap().unwrap().display_name,
             "Bedrock Android"
         );
+    }
+
+    #[test]
+    fn migrates_v1_installations_without_losing_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.sqlite3");
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute_batch(include_str!("../migrations/0001_initial.sql"))
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO installations
+                     (id, edition, platform, display_name, version, readiness, created_at_ms, updated_at_ms)
+                     VALUES ('java.windows.legacy', 'java', 'windows', 'Legacy Java', '1.21.11', 'ready', 1, 1)",
+                    [],
+                )
+                .unwrap();
+            connection
+                .pragma_update(None, "application_id", APPLICATION_ID)
+                .unwrap();
+            connection
+                .pragma_update(None, "user_version", 1_i32)
+                .unwrap();
+        }
+
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(storage.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+        let id = InstallationId::new("java.windows.legacy").unwrap();
+        let record = storage.get_installation(&id).unwrap().unwrap();
+        assert_eq!(record.display_name, "Legacy Java");
+        assert_eq!(record.version.as_deref(), Some("1.21.11"));
+        assert_eq!(record.provider, InstallationProviderBinding::manual());
     }
 
     #[test]
@@ -847,6 +932,39 @@ mod tests {
         assert_eq!(storage.list_installations().unwrap().len(), 1);
         assert!(storage.remove_installation(&id).unwrap());
         assert!(!storage.remove_installation(&id).unwrap());
+    }
+
+    #[test]
+    fn installation_records_round_trip_provider_and_location() {
+        let mut storage = Storage::in_memory().unwrap();
+        let record = InstallationRecord::with_provider(
+            InstallationId::new("java.windows.modpack-a").unwrap(),
+            GameEdition::Java,
+            Platform::Windows,
+            "Modpack A",
+            Some("1.21.11".to_owned()),
+            InstallationReadiness::Ready,
+            InstallationProviderBinding::new(
+                InstallationProviderId::new("java.managed").unwrap(),
+                Some(InstallationLocation::new("D:\\Games\\Nexora\\instances\\modpack-a").unwrap()),
+            ),
+        )
+        .unwrap();
+
+        storage.save_installation(&record).unwrap();
+        let loaded = storage.get_installation(&record.id).unwrap().unwrap();
+        assert_eq!(loaded, record);
+
+        let by_provider = storage
+            .list_installations_by_provider(&InstallationProviderId::new("java.managed").unwrap())
+            .unwrap();
+        assert_eq!(by_provider, vec![record]);
+        assert!(
+            storage
+                .list_installations_by_provider(&InstallationProviderId::new("manual").unwrap())
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

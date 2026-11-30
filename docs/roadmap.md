@@ -41,7 +41,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 ### Implemented initial slice
 
 - [x] Create the Rust workspace and `nexora-core` library crate.
-- [x] Add typed game edition, platform, installation readiness and installation ID models.
+- [x] Add typed game edition, platform, installation readiness, installation IDs, stable provider IDs and opaque location references.
 - [x] Add lexical archive-path validation that rejects absolute paths and traversal components.
 - [x] Add streaming SHA-256 calculation and strict hexadecimal digest parsing.
 - [x] Add unit tests for the implemented utilities.
@@ -49,8 +49,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ### Remaining
 
-- [ ] Extend domain models for profiles, providers and long-running operations.
-- [x] Add SQLite schema and versioned migrations for installation metadata and operation history.
+- [ ] Add provider discovery descriptors, runtime capabilities and profile lifecycle contracts.
+- [x] Add SQLite schema v2 and a lossless v1 migration for provider IDs and opaque installation location references.
 - [x] Implement ZIP inspection and staged extraction with path, duplicate, overlap, symlink, compression and resource-limit validation.
 - [x] Add bounded operation progress, cancellation state, structured errors and guarded state transitions.
 - [x] Add versioned ZIP backup manifests, SHA-256 verification, restore preview and safe new-directory restore.
@@ -88,8 +88,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ## Phase 4 — Desktop foundation and Bedrock integration
 
-- [x] Add the initial Tauri 2 desktop shell and static UI; it is a packaging foundation, not a working game launcher.
-- [ ] Integrate the shared Rust application API.
+- [x] Add the Tauri 2 desktop shell and connect backup/restore commands to the shared Rust Core.
+- [ ] Connect the SQLite Installation Registry to desktop profile listing and editing.
 - [ ] Implement Windows installation discovery.
 - [ ] Verify the supported launch hand-off for Minecraft for Windows.
 - [ ] Add library, worlds and pack management where filesystem permissions allow.

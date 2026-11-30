@@ -22,7 +22,8 @@ pub use backup::{
 };
 pub use digest::{DigestParseError, Sha256Digest};
 pub use model::{
-    GameEdition, InstallationId, InstallationReadiness, InstallationRecord, ModelError, Platform,
+    GameEdition, InstallationId, InstallationLocation, InstallationProviderBinding,
+    InstallationProviderId, InstallationReadiness, InstallationRecord, ModelError, Platform,
 };
 pub use storage::{
     OperationId, OperationIdError, OperationKind, OperationRecord, OperationStatus, Storage,
