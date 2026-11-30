@@ -43,6 +43,11 @@ Linux (Debian/Ubuntu with the Tauri system dependencies installed):
 
     tauri build --bundles deb,appimage
 
+The Linux CI job retries up to two additional times only when Tauri reports a
+checksum mismatch while downloading its pinned GStreamer asset. SHA-256
+verification remains enabled on every attempt; unrelated build failures stop
+immediately.
+
 ## Signing and release status
 
 - Android debug APK: signed with the local debug signing configuration and suitable for testing.
