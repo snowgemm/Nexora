@@ -37,6 +37,11 @@ jobs:
     timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: 1.100.1
+      NEXORA_KEYSTORE_BASE64: ${{ secrets.NEXORA_KEYSTORE_BASE64 }}
+      NEXORA_KEYSTORE_PASSWORD: ${{ secrets.NEXORA_KEYSTORE_PASSWORD }}
+      NEXORA_KEY_ALIAS: ${{ secrets.NEXORA_KEY_ALIAS }}
+      NEXORA_KEY_PASSWORD: ${{ secrets.NEXORA_KEY_PASSWORD }}
+      NEXORA_KEYSTORE_TYPE: ${{ vars.NEXORA_KEYSTORE_TYPE || 'JKS' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,6 +66,33 @@ jobs:
           test -d "$NDK_HOME"
           echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$NDK_HOME" >> "$GITHUB_ENV"
+
+      - name: Prepare Android release signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          credentials=(NEXORA_KEYSTORE_BASE64 NEXORA_KEYSTORE_PASSWORD NEXORA_KEY_ALIAS NEXORA_KEY_PASSWORD)
+          present=0
+          for name in "${credentials[@]}"; do
+            value="${!name:-}"
+            if [[ -n "$value" ]]; then
+              ((present+=1))
+            fi
+          done
+
+          if [[ "$present" -eq 0 ]]; then
+            echo "::warning::Release signing secrets are not configured; producing an unsigned release APK."
+          elif [[ "$present" -ne "${#credentials[@]}" ]]; then
+            echo "::error::Configure all four Nexora signing secrets together."
+            exit 1
+          else
+            KEYSTORE_PATH="$RUNNER_TEMP/nexora-release.keystore"
+            printf '%s' "$NEXORA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            chmod 600 "$KEYSTORE_PATH"
+            test -s "$KEYSTORE_PATH"
+            echo "NEXORA_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "Nexora release keystore loaded."
+          fi
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal
@@ -105,9 +137,24 @@ jobs:
           set -euo pipefail
           LLVM_NM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
-          RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          SIGNED_RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          UNSIGNED_RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "$DEBUG_APK"
-          test -f "$RELEASE_APK"
+
+          if [[ -f "$SIGNED_RELEASE_APK" ]]; then
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$SIGNED_RELEASE_APK"
+            RELEASE_APK="$SIGNED_RELEASE_APK"
+          elif [[ -f "$UNSIGNED_RELEASE_APK" ]]; then
+            RELEASE_APK="$UNSIGNED_RELEASE_APK"
+            if [[ -n "${NEXORA_KEYSTORE_PATH:-}" ]]; then
+              echo "::error::Release APK is unsigned although signing credentials were loaded."
+              exit 1
+            fi
+            echo "::warning::Release APK is unsigned because signing secrets are not configured."
+          else
+            echo "::error::No release APK was produced."
+            exit 1
+          fi
 
           for ABI in arm64-v8a x86_64; do
             LIB="app/src/main/jniLibs/$ABI/libnexora_android_ffi.so"
@@ -124,10 +171,10 @@ jobs:
       - name: Generate APK checksums
         working-directory: apps/android
         run: |
-          sha256sum \
-            app/build/outputs/apk/debug/app-debug.apk \
-            app/build/outputs/apk/release/app-release-unsigned.apk \
-            > app/build/outputs/apk/SHA256SUMS
+          set -euo pipefail
+          find app/build/outputs/apk -maxdepth 2 -type f -name '*.apk' -print0 \
+            | sort -z \
+            | xargs -0 sha256sum > app/build/outputs/apk/SHA256SUMS
 
       - name: Upload Android APK artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -135,7 +182,7 @@ jobs:
           name: nexora-android-apks-${{ github.sha }}
           path: |
             apps/android/app/build/outputs/apk/debug/app-debug.apk
-            apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+            apps/android/app/build/outputs/apk/release/*.apk
             apps/android/app/build/outputs/apk/SHA256SUMS
           if-no-files-found: error
           retention-days: 7

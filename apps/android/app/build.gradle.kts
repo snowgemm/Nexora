@@ -3,9 +3,33 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val releaseKeystorePath = System.getenv("NEXORA_KEYSTORE_PATH")?.takeIf(String::isNotBlank)
+val releaseStorePassword = System.getenv("NEXORA_KEYSTORE_PASSWORD")?.takeIf(String::isNotBlank)
+val releaseKeyAlias = System.getenv("NEXORA_KEY_ALIAS")?.takeIf(String::isNotBlank)
+val releaseKeyPassword = System.getenv("NEXORA_KEY_PASSWORD")?.takeIf(String::isNotBlank)
+val releaseSigningEnabled = listOf(
+    releaseKeystorePath,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { it != null } && releaseKeystorePath?.let { file(it).isFile } == true
+
 android {
     namespace = "com.snowgemm.nexora"
     compileSdk = 36
+
+    signingConfigs {
+        if (releaseSigningEnabled) {
+            create("release") {
+                storeFile = file(requireNotNull(releaseKeystorePath))
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
+                storeType = System.getenv("NEXORA_KEYSTORE_TYPE")
+                    ?.takeIf(String::isNotBlank) ?: "JKS"
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.snowgemm.nexora"
@@ -21,6 +45,14 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    buildTypes {
+        getByName("release") {
+            if (releaseSigningEnabled) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     compileOptions {
