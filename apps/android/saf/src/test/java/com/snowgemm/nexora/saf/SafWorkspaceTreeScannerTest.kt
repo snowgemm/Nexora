@@ -1,6 +1,7 @@
 package com.snowgemm.nexora.saf
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows

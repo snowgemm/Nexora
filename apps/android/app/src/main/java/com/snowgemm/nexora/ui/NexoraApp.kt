@@ -216,11 +216,11 @@ fun NexoraApp() {
                         val savedTree = readGrant(context)
                         val destinationIsSavedTree =
                             savedTree?.first == destinationGrant.uriString
-                        if (destinationIsSavedTree && savedTree != null) {
+                        savedTree?.takeIf { it.first == destinationGrant.uriString }?.let { saved ->
                             saveGrant(
                                 context,
                                 destinationGrant.uriString,
-                                savedTree.second or destinationGrant.modeFlags
+                                saved.second or destinationGrant.modeFlags
                             )
                         }
 
