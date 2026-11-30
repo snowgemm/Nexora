@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.snowgemm.nexora.NexoraOperations
+import com.snowgemm.nexora.packages.BedrockInstallationStatus
 import com.snowgemm.nexora.core.NexoraNative
 import com.snowgemm.nexora.formatBytes
 import com.snowgemm.nexora.saf.CreateDocumentContract
@@ -77,6 +78,9 @@ fun NexoraApp() {
     var activeCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
     var pendingRestoreSelection by remember { mutableStateOf<SafPickerSelection?>(null) }
     var pendingRestoreGrant by remember { mutableStateOf<SafPersistedGrant?>(null) }
+    var bedrockStatus by remember { mutableStateOf<BedrockInstallationStatus?>(null) }
+    var isCheckingBedrock by remember { mutableStateOf(false) }
+    var bedrockCheckError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose { activeCancellation?.cancel() }
@@ -298,7 +302,24 @@ fun NexoraApp() {
         }
     }
 
+    suspend fun refreshBedrockStatus() {
+        isCheckingBedrock = true
+        bedrockCheckError = null
+        try {
+            bedrockStatus = withContext(Dispatchers.IO) {
+                operations.detectBedrockInstallation()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            bedrockCheckError = failure.message ?: "Could not inspect the installed package."
+        } finally {
+            isCheckingBedrock = false
+        }
+    }
+
     LaunchedEffect(Unit) {
+        refreshBedrockStatus()
         coreVersion = withContext(Dispatchers.IO) {
             NexoraNative.coreVersionOrNull()
         }
@@ -341,6 +362,13 @@ fun NexoraApp() {
         ) {
             Header()
             HeroCard()
+            SectionLabel("GAME DETECTION")
+            BedrockCard(
+                status = bedrockStatus,
+                isChecking = isCheckingBedrock,
+                error = bedrockCheckError,
+                onCheckAgain = { scope.launch { refreshBedrockStatus() } }
+            )
             SectionLabel("YOUR LIBRARY")
             StorageCard(
                 isConnected = isConnected,
@@ -470,6 +498,78 @@ private fun HeroCard() {
             Text(
                 text = "A home for your Minecraft Java and Bedrock installations, worlds and packs.",
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun BedrockCard(
+    status: BedrockInstallationStatus?,
+    isChecking: Boolean,
+    error: String?,
+    onCheckAgain: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Minecraft Bedrock Edition",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = when {
+                    isChecking -> "Checking installed package metadata…"
+                    error != null -> "Could not check this Android profile."
+                    status is BedrockInstallationStatus.Installed -> "Installed"
+                    status == BedrockInstallationStatus.NotDetected -> "Not detected on this Android profile"
+                    else -> "Not checked"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (status is BedrockInstallationStatus.Installed) {
+                    Color(0xFF4D9A76)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                fontWeight = FontWeight.Medium
+            )
+            val installed = status as? BedrockInstallationStatus.Installed
+            if (installed != null) {
+                val versionName = installed.metadata.versionName
+                    ?.takeIf { it.isNotBlank() } ?: "unknown"
+                Text(
+                    text = "Version $versionName • code ${installed.metadata.versionCode}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (error != null) {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            OutlinedButton(
+                onClick = onCheckAgain,
+                enabled = !isChecking,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isChecking) "Checking…" else "Check again")
+            }
+            Text(
+                text = "Reads only the package ID and version metadata. It does not access Minecraft's private data, verify ownership, or launch the game.",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

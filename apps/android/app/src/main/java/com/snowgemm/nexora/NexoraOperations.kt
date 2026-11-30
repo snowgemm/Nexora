@@ -1,6 +1,9 @@
 package com.snowgemm.nexora
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.CancellationSignal
 import android.os.StatFs
 import android.os.SystemClock
@@ -9,6 +12,9 @@ import com.snowgemm.nexora.core.NexoraNative
 import com.snowgemm.nexora.packages.ApkPackageInspector
 import com.snowgemm.nexora.packages.ApkSplitArtifact
 import com.snowgemm.nexora.packages.ApkSplitSetValidator
+import com.snowgemm.nexora.packages.BedrockInstallationDetector
+import com.snowgemm.nexora.packages.BedrockInstallationStatus
+import com.snowgemm.nexora.packages.BedrockPackageMetadata
 import com.snowgemm.nexora.saf.SafDocumentGateway
 import com.snowgemm.nexora.saf.SafImportLimits
 import com.snowgemm.nexora.saf.SafPersistedGrant
@@ -110,6 +116,25 @@ internal class NexoraOperations(context: Context) {
             archive?.delete()
             snapshot?.close()
         }
+    }
+
+    fun detectBedrockInstallation(): BedrockInstallationStatus {
+        val packageManager = applicationContext.packageManager
+        val detector = BedrockInstallationDetector { requestedPackage ->
+            val packageInfo = try {
+                packageManager.getPackageInfoCompat(requestedPackage)
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            }
+            packageInfo?.let {
+                BedrockPackageMetadata(
+                    packageName = it.packageName,
+                    versionName = it.versionName,
+                    versionCode = it.compatLongVersionCode()
+                )
+            }
+        }
+        return detector.detect()
     }
 
     fun inspectApk(
@@ -300,6 +325,17 @@ internal class NexoraOperations(context: Context) {
     }
 }
 
+@Suppress("DEPRECATION")
+private fun PackageManager.getPackageInfoCompat(packageName: String): PackageInfo =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+    } else {
+        getPackageInfo(packageName, 0)
+    }
+
+@Suppress("DEPRECATION")
+private fun PackageInfo.compatLongVersionCode(): Long =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) longVersionCode else versionCode.toLong()
 
 private class ProgressThrottle(
     private val minByteDelta: Long = 1024L * 1024,
