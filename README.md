@@ -2,6 +2,10 @@
 
 **One launcher. Every world.**
 
+[![Android CI](https://github.com/snowgemm/Nexora/actions/workflows/android-saf-ci.yml/badge.svg?branch=main)](https://github.com/snowgemm/Nexora/actions/workflows/android-saf-ci.yml)
+[![Rust CI](https://github.com/snowgemm/Nexora/actions/workflows/rust-ci.yml/badge.svg?branch=main)](https://github.com/snowgemm/Nexora/actions/workflows/rust-ci.yml)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. The project aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation, and licensing constraints.
 
 > **Project status: foundation / pre-alpha.** The shared Rust core has typed installation models, SQLite metadata persistence, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine. The Android app now has a Compose shell, user-granted SAF folder access, and JNI calls into Rust Core for backup creation, archive verification, restore planning, and new-directory restore. The app can create and export a backup, verify a selected archive, and restore it into a new folder in a user-selected SAF destination. Provider restore uses best-effort cleanup rather than an atomic transaction; synchronous Rust calls cannot be interrupted mid-call. Emulator/physical-device and external DocumentsProvider validation remain open. The Android app now detects the official Minecraft Bedrock Android package by its exact package ID and reports package version metadata. It also scans a user-selected, Android-accessible Bedrock worlds folder using bounded metadata checks without opening or modifying world databases. It also includes APK and split-set preflight: binary-manifest parsing for base/feature/configuration roles, cross-file package/version/current-signer checks, duplicate split/content detection, ABI hints, APK SHA-256 and Android API 36+ verified-signing results. Older Android versions report certificate metadata without claiming cryptographic verification. Device fixtures, complete dependency/delivery-rule validation, PackageInstaller hand-off, game runtime and release builds remain open.
@@ -85,7 +89,7 @@ Nexora/
 └── LICENSE
 ```
 
-The desktop application remains planned. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app is still an early foundation and does not yet install or launch Minecraft.
+The desktop application remains planned. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app does not install Minecraft. It can detect and open an already-installed Android Bedrock package after an explicit user action; desktop launch and Java runtime workflows remain unimplemented.
 
 ## Development principles
 
@@ -107,7 +111,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows. The Android build packages the Rust JNI library for `arm64-v8a` and `x86_64`. With JDK 17, Android SDK 36, NDK 28.2.13676358, Rust targets `aarch64-linux-android` and `x86_64-linux-android`, and `cargo-ndk` 3.1.2, run `bash scripts/build-android-native.sh`, then from `apps/android` run `gradle :saf:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`.
+The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows. The Android build packages the Rust JNI library for `arm64-v8a` and `x86_64`. The repository pins Rust 1.89.0 in `rust-toolchain.toml`. With JDK 17, Android SDK 36, NDK 28.2.13676358, and `cargo-ndk` 3.1.2, run `bash scripts/build-android-native.sh`, then from `apps/android` run `./gradlew :saf:testDebugUnitTest :app:testDebugUnitTest :saf:lintDebug :saf:lintRelease :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease`. On Windows, use `gradlew.bat` with the same tasks.
+
+## Licensing
+
+Nexora-authored source code is licensed under MIT (see `LICENSE`). The Gradle Wrapper scripts and JAR are distributed under Apache-2.0; see `LICENSES/Apache-2.0.txt` and `THIRD_PARTY_NOTICES.md`.
+
+## CI
+
+GitHub Actions validates Rust formatting, Clippy and tests on Ubuntu and Windows. Android CI builds JNI libraries for `arm64-v8a` and `x86_64`, runs unit tests and Android Lint, assembles debug and unsigned release variants, verifies JNI symbols/APK packaging, and uploads a debug APK artifact for seven days. Both workflows run on pushes to `main`, pull requests targeting `main`, and manual dispatch. Third-party Actions are pinned to full commit SHAs.
 
 ## Android app build
 

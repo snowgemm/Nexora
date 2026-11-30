@@ -154,7 +154,7 @@ internal class NexoraOperations(context: Context) {
             cancellationSignal = cancellationSignal,
             maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES
         )
-        val directories = rootChildren.filter { it.isDirectory }
+        val directories = rootChildren.filter { it.isDirectory && !it.isVirtualDocument }
         val foldersToScan = directories.take(BedrockWorldScanner.MAX_WORLD_FOLDERS_TO_SCAN)
         val worlds = ArrayList<BedrockWorldSummary>()
 
@@ -164,15 +164,16 @@ internal class NexoraOperations(context: Context) {
             val children = gateway.listChildren(
                 parentDocumentUri = folder.uri,
                 cancellationSignal = cancellationSignal,
-                maxChildren = BedrockWorldScanner.MAX_CHILD_ENTRIES_PER_WORLD
+                maxChildren = BedrockWorldScanner.MAX_CHILD_ENTRIES_PER_WORLD,
+                trackChildrenForTraversal = false
             )
             val candidate = BedrockWorldScanner.identify(
                 folderName = folder.displayName,
-                children = children.map { BedrockWorldChild(it.displayName, it.isDirectory) }
+                children = children.map { BedrockWorldChild(it.displayName, it.isDirectory, it.isVirtualDocument) }
             ) ?: return@forEachIndexed
 
             val nameDocument = children.firstOrNull {
-                !it.isDirectory && it.displayName.equals("levelname.txt", ignoreCase = true)
+                !it.isDirectory && !it.isVirtualDocument && it.displayName.equals("levelname.txt", ignoreCase = true)
             }
             val displayName = nameDocument?.let {
                 readBedrockWorldName(it, candidate.folderName, cancellationSignal)

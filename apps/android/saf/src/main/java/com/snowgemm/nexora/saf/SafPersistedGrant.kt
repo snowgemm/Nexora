@@ -45,9 +45,6 @@ data class SafPersistedGrant(
     }
 
     companion object {
-        private const val MODE_FLAGS =
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-
         @JvmStatic
         fun persist(
             resolver: ContentResolver,
@@ -59,31 +56,49 @@ data class SafPersistedGrant(
             if (selection.uri.scheme != "content") {
                 throw IllegalArgumentException("Only Android content:// URIs can be persisted")
             }
-            val grantedModeFlags = selection.grantFlags and MODE_FLAGS
             if ((selection.grantFlags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) == 0) {
                 throw SecurityException("The picker did not return a persistable URI grant")
             }
-            if (requireRead && (grantedModeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
-                throw SecurityException("The picker did not grant read access")
-            }
-            if (requireWrite && (grantedModeFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) {
-                throw SecurityException("The picker did not grant write access")
-            }
-            if (grantedModeFlags == 0) {
-                throw SecurityException("The picker returned no read/write permission")
-            }
+            val persistedModeFlags = requestedPersistedModeFlags(
+                selectionFlags = selection.grantFlags,
+                requireRead = requireRead,
+                requireWrite = requireWrite
+            )
 
             val isTree = DocumentsContract.isTreeUri(selection.uri)
             if (requireTree && !isTree) {
                 throw IllegalArgumentException("A directory tree URI is required")
             }
 
-            resolver.takePersistableUriPermission(selection.uri, grantedModeFlags)
+            resolver.takePersistableUriPermission(selection.uri, persistedModeFlags)
             return SafPersistedGrant(
                 uriString = selection.uri.toString(),
-                modeFlags = grantedModeFlags,
+                modeFlags = persistedModeFlags,
                 isTree = isTree
             )
         }
     }
+}
+
+internal fun requestedPersistedModeFlags(
+    selectionFlags: Int,
+    requireRead: Boolean,
+    requireWrite: Boolean
+): Int {
+    if (!requireRead && !requireWrite) {
+        throw IllegalArgumentException("At least one persisted access mode is required")
+    }
+    if (requireRead &&
+        (selectionFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
+    ) {
+        throw SecurityException("The picker did not grant read access")
+    }
+    if (requireWrite &&
+        (selectionFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0
+    ) {
+        throw SecurityException("The picker did not grant write access")
+    }
+
+    return (if (requireRead) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+        (if (requireWrite) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
 }

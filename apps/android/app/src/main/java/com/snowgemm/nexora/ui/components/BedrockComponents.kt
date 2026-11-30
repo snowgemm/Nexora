@@ -1,0 +1,253 @@
+package com.snowgemm.nexora.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.snowgemm.nexora.packages.BedrockInstallationStatus
+import com.snowgemm.nexora.packages.BedrockWorldSummary
+
+@Composable
+internal fun BedrockCard(
+    status: BedrockInstallationStatus?,
+    isChecking: Boolean,
+    error: String?,
+    launchError: String?,
+    onOpen: () -> Unit,
+    onCheckAgain: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Minecraft Bedrock Edition",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = when {
+                    isChecking -> "Checking installed package metadata…"
+                    error != null -> "Could not check this Android profile."
+                    status is BedrockInstallationStatus.Installed -> "Installed"
+                    status == BedrockInstallationStatus.NotDetected -> "Not detected on this Android profile"
+                    else -> "Not checked"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (status is BedrockInstallationStatus.Installed) {
+                    Color(0xFF4D9A76)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                fontWeight = FontWeight.Medium
+            )
+            val installed = status as? BedrockInstallationStatus.Installed
+            if (installed != null) {
+                val versionName = installed.metadata.versionName
+                    ?.takeIf { it.isNotBlank() } ?: "unknown"
+                Text(
+                    text = "Version $versionName • code ${installed.metadata.versionCode}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onOpen,
+                    enabled = !isChecking,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open Minecraft")
+                }
+            }
+            if (error != null) {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            if (launchError != null) {
+                Text(
+                    text = launchError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            OutlinedButton(
+                onClick = onCheckAgain,
+                enabled = !isChecking,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isChecking) "Checking…" else "Check again")
+            }
+            Text(
+                text = "Reads only the package ID and version metadata. It does not access Minecraft's private data or verify ownership. Opening the game happens only after you tap Open Minecraft.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+internal fun BedrockWorldsCard(
+    isConnected: Boolean,
+    isConnecting: Boolean,
+    isScanning: Boolean,
+    worlds: List<BedrockWorldSummary>,
+    status: String?,
+    folderError: String?,
+    scanError: String?,
+    onChooseFolder: () -> Unit,
+    onDisconnect: () -> Unit,
+    onScan: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Bedrock worlds",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = if (isConnected) {
+                    "A user-selected worlds folder is connected."
+                } else {
+                    "Choose an accessible folder that directly contains your world folders."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onChooseFolder,
+                    enabled = !isConnecting && !isScanning,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (isConnecting) "Connecting…" else if (isConnected) "Change folder" else "Choose folder")
+                }
+                if (isConnected) {
+                    OutlinedButton(
+                        onClick = onDisconnect,
+                        enabled = !isConnecting && !isScanning
+                    ) {
+                        Text("Disconnect")
+                    }
+                }
+            }
+            if (isConnected && !isScanning) {
+                Button(
+                    onClick = onScan,
+                    enabled = !isConnecting,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Scan worlds")
+                }
+            }
+            if (isScanning) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.height(22.dp),
+                        strokeWidth = 2.dp
+                    )
+                    OutlinedButton(onClick = onCancel) {
+                        Text("Cancel scan")
+                    }
+                }
+            }
+            if (status != null) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (folderError != null || scanError != null) {
+                Text(
+                    text = folderError ?: scanError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            worlds.take(12).forEach { world ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = world.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    val metadata = buildList {
+                        if (world.hasWorldIcon) add("Icon")
+                        if (world.hasBehaviorPacks) add("Behavior packs")
+                        if (world.hasResourcePacks) add("Resource packs")
+                    }.joinToString(" • ")
+                    if (metadata.isNotEmpty()) {
+                        Text(
+                            text = metadata,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (world.folderName != world.displayName) {
+                        Text(
+                            text = "Folder: ${world.folderName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (worlds.size > 12) {
+                Text(
+                    text = "${worlds.size - 12} more world(s) not shown.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "Metadata-only scan: Nexora checks level.dat and db/, and reads levelname.txt with a 4 KiB limit. It does not open the world database or modify files. Android may block Android/data and private app folders.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

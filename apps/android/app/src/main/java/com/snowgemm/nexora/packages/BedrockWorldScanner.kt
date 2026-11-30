@@ -4,7 +4,8 @@ import java.util.Locale
 
 internal data class BedrockWorldChild(
     val displayName: String,
-    val isDirectory: Boolean
+    val isDirectory: Boolean,
+    val isVirtualDocument: Boolean = false
 )
 
 internal data class BedrockWorldSummary(
@@ -33,11 +34,11 @@ internal object BedrockWorldScanner {
         children: List<BedrockWorldChild>
     ): BedrockWorldSummary? {
         val files = children.asSequence()
-            .filterNot { it.isDirectory }
+            .filterNot { it.isDirectory || it.isVirtualDocument }
             .map { it.displayName.lowercase(Locale.ROOT) }
             .toSet()
         val directories = children.asSequence()
-            .filter { it.isDirectory }
+            .filter { it.isDirectory && !it.isVirtualDocument }
             .map { it.displayName.lowercase(Locale.ROOT) }
             .toSet()
 

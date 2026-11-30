@@ -5,6 +5,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 ## Phase 0 — Repository foundation
 
 - [x] Establish project identity and MIT license for Nexora-authored code.
+- [x] Add a Gradle Wrapper with a pinned distribution URL and verified SHA-256 checksum.
 - [x] Document platform scope and edition boundaries.
 - [x] Add cross-platform ignore rules.
 - [x] Record architecture decisions and open research questions.
@@ -112,7 +113,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Performance and storage-use profiling.
 - [ ] Security review of archive, package and authentication flows.
 - [ ] License and attribution audit for dependencies and bundled assets.
-- [ ] Automated CI for formatting, linting and tests.
+- [x] Automated CI for Rust formatting/Clippy/tests and Android unit tests/Lint/debug+release assembly; pull-request validation is enabled.
 - [ ] Reproducible release builds and checksums.
 - [ ] User-facing troubleshooting and recovery documentation.
 

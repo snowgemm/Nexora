@@ -6,6 +6,17 @@ on:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "apps/android/**"
+      - "scripts/build-android-native.sh"
+      - ".github/workflows/android-saf-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
       - "crates/**"
       - "apps/android/**"
       - "scripts/build-android-native.sh"
@@ -23,9 +34,14 @@ jobs:
   android:
     name: Android app, SAF and Rust JNI
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify Gradle Wrapper checksum
+        run: |
+          echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  apps/android/gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
       - name: Set up JDK
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -41,37 +57,45 @@ jobs:
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
-      - name: Set up Rust
-        run: |
-          rustup update stable
-          rustup default stable
-          rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Install Android Rust targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Check native build script syntax
+        run: bash -n scripts/build-android-native.sh
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 3.1.2 --locked
 
       - name: Build Rust JNI libraries
-        run: |
-          cargo ndk --platform 23 -t arm64-v8a -t x86_64 \
-            -o apps/android/app/src/main/jniLibs \
-            build --release --package nexora-android-ffi
+        run: bash scripts/build-android-native.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          gradle-version: "9.6.0"
 
-      - name: Run tests and assemble Android app
+      - name: Test, lint and assemble Android variants
         working-directory: apps/android
         run: |
-          gradle :saf:testDebugUnitTest :saf:assembleDebug \
-            :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew \
+            :saf:testDebugUnitTest \
+            :app:testDebugUnitTest \
+            :saf:lintDebug \
+            :saf:lintRelease \
+            :app:lintDebug \
+            :app:lintRelease \
+            :app:assembleDebug \
+            :app:assembleRelease \
+            --no-daemon --stacktrace
 
       - name: Verify JNI exports and APK packaging
         working-directory: apps/android
         run: |
           set -euo pipefail
           LLVM_NM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -f "$DEBUG_APK"
+          test -f "$RELEASE_APK"
+
           for ABI in arm64-v8a x86_64; do
             LIB="app/src/main/jniLibs/$ABI/libnexora_android_ffi.so"
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeCoreVersion"
@@ -80,5 +104,13 @@ jobs:
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeVerifyBackup"
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativePlanRestore"
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeRestoreBackup"
-            unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Fq "lib/$ABI/libnexora_android_ffi.so"
+            unzip -Z1 "$DEBUG_APK" | grep -Fq "lib/$ABI/libnexora_android_ffi.so"
           done
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-android-debug-${{ github.sha }}
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

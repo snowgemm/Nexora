@@ -123,11 +123,8 @@ The JNI calls are synchronous and must run on `Dispatchers.IO`. SAF transfer sta
 ## References
 
 - Android Developers, https://developer.android.com/training/data-storage/shared/documents-files
-- Microsoft Learn, https://learn.microsoft.com/en-us/minecraft/creator/documents/createaworldtemplate?view=minecraft-bedrock-stable
-
-- Android Developers, https://developer.android.com/training/data-storage/shared/documents-files
 - Android Developers, https://developer.android.com/reference/android/content/Intent
-- Android Developers, https://developer.android.google.cn/guide/topics/providers/document-provider
+- Microsoft Learn, https://learn.microsoft.com/en-us/minecraft/creator/documents/createaworldtemplate?view=minecraft-bedrock-stable
 
 ## Exit criteria
 

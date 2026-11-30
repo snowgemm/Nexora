@@ -43,7 +43,8 @@ class SafTreeGateway(
     fun listChildren(
         parentDocumentUri: Uri? = null,
         cancellationSignal: CancellationSignal? = null,
-        maxChildren: Int = MAX_QUERY_ENTRIES
+        maxChildren: Int = MAX_QUERY_ENTRIES,
+        trackChildrenForTraversal: Boolean = true
     ): List<SafDocument> {
         require(maxChildren in 1..MAX_QUERY_ENTRIES) {
             "maxChildren must be between 1 and $MAX_QUERY_ENTRIES"
@@ -66,8 +67,10 @@ class SafTreeGateway(
             cancellationSignal = cancellationSignal,
             maxChildren = maxChildren
         )
-        synchronized(knownDocumentIdsLock) {
-            children.forEach { child -> knownDocumentIds.add(child.documentId) }
+        if (trackChildrenForTraversal) {
+            synchronized(knownDocumentIdsLock) {
+                children.forEach { child -> knownDocumentIds.add(child.documentId) }
+            }
         }
         return children
     }

@@ -30,6 +30,32 @@ class BedrockWorldScannerTest {
     }
 
     @Test
+    fun ignoresVirtualDocumentsAsWorldMarkers() {
+        val result = BedrockWorldScanner.identify(
+            "virtual-only",
+            listOf(
+                BedrockWorldChild("level.dat", false, isVirtualDocument = true),
+                BedrockWorldChild("db", true)
+            )
+        )
+
+        assertNull(result)
+    }
+
+    @Test
+    fun ignoresVirtualDatabaseDirectoryAsWorldMarker() {
+        val result = BedrockWorldScanner.identify(
+            "virtual-db",
+            listOf(
+                BedrockWorldChild("level.dat", false),
+                BedrockWorldChild("db", true, isVirtualDocument = true)
+            )
+        )
+
+        assertNull(result)
+    }
+
+    @Test
     fun ignoresFoldersMissingEitherRequiredMarker() {
         val noDatabase = BedrockWorldScanner.identify(
             "not-a-world",
