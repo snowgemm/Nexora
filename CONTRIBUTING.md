@@ -4,7 +4,8 @@ Nexora is pre-alpha. APIs, file formats and UI flows may change while platform b
 
 ## Development requirements
 
-- Rust 1.89.0 (selected by `rust-toolchain.toml`).
+- Rust 1.100.1 for local and Android builds (selected by `rust-toolchain.toml`).
+- Rust 1.89.0 minimum supported Rust version (MSRV), declared in `Cargo.toml` and tested in Rust CI.
 - JDK 17.
 - Android SDK Platform 36 and Build Tools 36.0.0.
 - Android NDK 28.2.13676358.
@@ -27,7 +28,7 @@ Build the JNI libraries first:
 
 ```bash
 cargo install cargo-ndk --version 4.1.2 --locked
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add --toolchain 1.100.1 aarch64-linux-android x86_64-linux-android
 bash scripts/build-android-native.sh
 ```
 
