@@ -121,10 +121,21 @@ jobs:
             unzip -Z1 "$RELEASE_APK" | grep -Fq "lib/$ABI/libnexora_android_ffi.so"
           done
 
-      - name: Upload debug APK
+      - name: Generate APK checksums
+        working-directory: apps/android
+        run: |
+          sha256sum \
+            app/build/outputs/apk/debug/app-debug.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk \
+            > app/build/outputs/apk/SHA256SUMS
+
+      - name: Upload Android APK artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: nexora-android-debug-${{ github.sha }}
-          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          name: nexora-android-apks-${{ github.sha }}
+          path: |
+            apps/android/app/build/outputs/apk/debug/app-debug.apk
+            apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+            apps/android/app/build/outputs/apk/SHA256SUMS
           if-no-files-found: error
           retention-days: 7

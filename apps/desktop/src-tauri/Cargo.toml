@@ -1,0 +1,23 @@
+[package]
+name = "nexora-desktop"
+version = "0.1.0"
+description = "Nexora desktop shell"
+authors = ["snowgemm"]
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "nexora_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = "=2.8.0"
+
+[dependencies]
+tauri = "=2.13.0"
+
+# Keep the desktop framework toolchain requirements separate from the shared core MSRV.
+[workspace]

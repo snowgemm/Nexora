@@ -48,6 +48,23 @@ Then run from `apps/android`:
 
 On Windows, use `gradlew.bat` with the same tasks.
 
+## Desktop build
+
+The desktop project is an independent Tauri workspace at `apps/desktop/src-tauri`. Use Rust 1.100.1, Node.js 24, and Tauri CLI 2.13.0. Install the Tauri v2 system prerequisites for the host operating system first.
+
+Install the CLI:
+
+    npm install --global @tauri-apps/cli@2.13.0
+
+From `apps/desktop/src-tauri`:
+
+    tauri icon ../app-icon.svg
+    cargo fmt --all -- --check
+    cargo test --all-targets
+    tauri build --bundles nsis
+
+On Debian/Ubuntu, use `tauri build --bundles deb,appimage` after installing the Linux dependencies documented in [docs/desktop-packaging.md](docs/desktop-packaging.md).
+
 ## Repository rules
 
 - Keep platform-specific behavior in the appropriate adapter; do not pass SAF `content://` URIs into path-based Rust APIs.

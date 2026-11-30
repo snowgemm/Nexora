@@ -32,6 +32,10 @@ Nexora is a planned cross-platform launcher and library manager for Minecraft Ja
 
 The Rust core should expose a small, stable API. Android-specific operations remain in Kotlin where Android framework APIs are required. Tauri is the desktop shell, not a requirement for the Android app.
 
+### Desktop build artifacts
+
+The Tauri 2 desktop shell is currently a packaging foundation. It does not yet launch Minecraft or manage Java/Bedrock installations. Windows CI produces an NSIS setup EXE. Linux CI produces a Debian DEB and portable AppImage from an Ubuntu 22.04 baseline. Android CI uploads the debug APK and an unsigned release APK with SHA-256 checksums. The unsigned release APK requires a trusted release signature before distribution. See [docs/desktop-packaging.md](docs/desktop-packaging.md).
+
 ## Edition support goals
 
 ### Java Edition
@@ -71,7 +75,7 @@ The following is the intended layout. Directories will be added as their compone
 ```text
 Nexora/
 ├── apps/
-│   ├── desktop/          # Tauri 2 desktop application (planned)
+│   ├── desktop/          # Tauri 2 desktop shell and static UI
 │   └── android/
 │       ├── app/          # Compose application shell
 │       └── saf/          # Storage Access Framework adapter
@@ -89,7 +93,7 @@ Nexora/
 └── LICENSE
 ```
 
-The desktop application remains planned. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app does not install Minecraft. It can detect and open an already-installed Android Bedrock package after an explicit user action; desktop launch and Java runtime workflows remain unimplemented.
+A minimal Tauri 2 desktop shell now exists under `apps/desktop` and is used to validate Windows and Linux packaging; it is not yet connected to Java/Bedrock launch providers or the shared application API. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app does not install Minecraft. It can detect and open an already-installed Android Bedrock package after an explicit user action; desktop launch and Java runtime workflows remain unimplemented.
 
 ## Development principles
 
@@ -119,7 +123,7 @@ Nexora-authored source code is licensed under MIT (see `LICENSE`). The Gradle Wr
 
 ## CI
 
-GitHub Actions validates Rust formatting, Clippy and tests on Ubuntu and Windows. Android CI builds JNI libraries for `arm64-v8a` and `x86_64`, runs unit tests and Android Lint, assembles debug and unsigned release variants, verifies JNI symbols/APK packaging, and uploads a debug APK artifact for seven days. Both workflows run on pushes to `main`, pull requests targeting `main`, and manual dispatch. Third-party Actions are pinned to full commit SHAs.
+GitHub Actions validates Rust formatting, Clippy and tests on Ubuntu and Windows; Desktop CI packages the Tauri shell as a Windows NSIS setup EXE, Linux DEB and AppImage. Android CI builds JNI libraries for `arm64-v8a` and `x86_64`, runs unit tests and Android Lint, assembles debug and unsigned release variants, verifies JNI symbols/APK packaging, and uploads a debug APK artifact for seven days. Both workflows run on pushes to `main`, pull requests targeting `main`, and manual dispatch. Third-party Actions are pinned to full commit SHAs.
 
 ## Android app build
 

@@ -88,7 +88,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ## Phase 4 — Desktop foundation and Bedrock integration
 
-- [ ] Build the Tauri 2 desktop shell.
+- [x] Add the initial Tauri 2 desktop shell and static UI; it is a packaging foundation, not a working game launcher.
 - [ ] Integrate the shared Rust application API.
 - [ ] Implement Windows installation discovery.
 - [ ] Verify the supported launch hand-off for Minecraft for Windows.
@@ -113,7 +113,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Performance and storage-use profiling.
 - [ ] Security review of archive, package and authentication flows.
 - [ ] License and attribution audit for dependencies and bundled assets.
-- [x] Automated CI for Rust formatting/Clippy/tests and Android unit tests/Lint/debug+release assembly; pull-request validation is enabled.
+- [x] Automated CI for Rust formatting/Clippy/tests, Android APK builds, and Windows/Linux desktop package builds; pull-request validation is enabled.
 - [ ] Reproducible release builds and checksums.
 - [ ] User-facing troubleshooting and recovery documentation.
 

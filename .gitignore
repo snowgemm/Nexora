@@ -73,3 +73,7 @@ secrets/
 *.AppImage
 *.deb
 *.rpm
+
+# Tauri desktop build output
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/icons/

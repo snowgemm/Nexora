@@ -60,9 +60,9 @@ The first implemented crate is `crates/nexora-core`. It owns edition/platform/in
 
 ### Desktop — Tauri 2
 
-Tauri 2 is the planned desktop shell. The desktop app should call a narrow Rust application API and should not duplicate domain logic in JavaScript/TypeScript. Desktop-specific launch and OS integration belongs in adapters.
+A minimal Tauri 2 desktop shell now exists in `apps/desktop`. Its current static UI is a build/package smoke-test surface only; it is not connected to the shared Rust application API, Java provider, Bedrock provider, game launch, or content operations. The shell uses the system WebView rather than bundling a separate browser runtime.
 
-Initial desktop target: Windows. Linux and macOS should be added only after their Minecraft edition and packaging constraints are verified.
+Desktop-specific launch and OS integration belongs in platform adapters. Windows packaging targets the NSIS setup executable; Linux packaging targets DEB and AppImage. The Linux AppImage is built on Ubuntu 22.04 as a compatibility baseline. Code signing and updater metadata are not configured yet.
 
 ### Android — Kotlin and Jetpack Compose
 
