@@ -1,6 +1,8 @@
 package com.snowgemm.nexora.ui
 
 import android.content.Context
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,10 +38,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.snowgemm.nexora.NexoraOperations
 import com.snowgemm.nexora.core.NexoraNative
+import com.snowgemm.nexora.formatBytes
+import com.snowgemm.nexora.saf.CreateDocumentContract
+import com.snowgemm.nexora.saf.CreateDocumentRequest
+import com.snowgemm.nexora.saf.PickDocumentContract
 import com.snowgemm.nexora.saf.PickTreeContract
 import com.snowgemm.nexora.saf.SafPersistedGrant
+import com.snowgemm.nexora.saf.SafPickerSelection
 import com.snowgemm.nexora.saf.SafTreeGateway
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,11 +62,61 @@ fun NexoraApp() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
 
+    val operations = remember(context) { NexoraOperations(context) }
+
     var isLoading by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
     var rootEntryCount by remember { mutableIntStateOf(0) }
     var storageMessage by remember { mutableStateOf<String?>(null) }
     var coreVersion by remember { mutableStateOf<String?>(null) }
+    var isOperationRunning by remember { mutableStateOf(false) }
+    var operationStatus by remember { mutableStateOf("No operations yet") }
+    var operationResult by remember { mutableStateOf<String?>(null) }
+    var operationError by remember { mutableStateOf<String?>(null) }
+    var activeCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
+    var pendingRestoreSelection by remember { mutableStateOf<SafPickerSelection?>(null) }
+    var pendingRestoreGrant by remember { mutableStateOf<SafPersistedGrant?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { activeCancellation?.cancel() }
+    }
+
+    fun startOperation(
+        initialStatus: String,
+        action: (onStatus: (String) -> Unit, cancellationSignal: CancellationSignal) -> String
+    ): Boolean {
+        if (isOperationRunning) return false
+        val cancellationSignal = CancellationSignal()
+        scope.launch {
+            isOperationRunning = true
+            activeCancellation = cancellationSignal
+            operationStatus = initialStatus
+            operationResult = null
+            operationError = null
+            try {
+                val summary = withContext(Dispatchers.IO) {
+                    action(
+                        { nextStatus -> scope.launch { operationStatus = nextStatus } },
+                        cancellationSignal
+                    )
+                }
+                operationResult = summary
+                operationStatus = "Completed"
+            } catch (_: OperationCanceledException) {
+                operationStatus = "Operation cancelled"
+            } catch (cancelled: CancellationException) {
+                operationStatus = "Operation cancelled"
+                throw cancelled
+            } catch (failure: Exception) {
+                operationStatus = "Operation failed"
+                operationError = failure.message ?: "The operation failed."
+            } finally {
+                activeCancellation = null
+                isOperationRunning = false
+            }
+        }
+        return true
+    }
 
     val folderPicker = rememberLauncherForActivityResult(PickTreeContract()) { selection ->
         if (selection != null) {
@@ -86,10 +146,142 @@ fun NexoraApp() {
                     rootEntryCount = count
                     storageMessage = null
                 }.onFailure { failure ->
-                    // Keep the previously saved folder active if a replacement selection fails.
                     storageMessage = failure.message ?: "Could not read the selected folder."
                 }
                 isLoading = false
+            }
+        }
+    }
+
+    val backupPicker = rememberLauncherForActivityResult(CreateDocumentContract()) { destination ->
+        if (destination != null) {
+            val saved = readGrant(context)
+            if (saved == null) {
+                operationError = "Choose a source folder before creating a backup."
+            } else {
+                val sourceGrant = SafPersistedGrant(saved.first, saved.second, isTree = true)
+                val started = startOperation("Preparing backup…") { onStatus, cancellationSignal ->
+                    operations.createBackupFromTree(
+                        sourceGrant,
+                        destination,
+                        onStatus = onStatus,
+                        onTransferProgress = { files, bytes, path ->
+                            onStatus("Staging $files files • ${formatBytes(bytes)} • $path")
+                        },
+                        cancellationSignal = cancellationSignal
+                    )
+                }
+                if (!started) operationError = "Another operation is already running."
+            }
+        }
+    }
+
+    val verifyPicker = rememberLauncherForActivityResult(
+        PickDocumentContract()
+    ) { selection ->
+        if (selection != null) {
+            val started = startOperation("Preparing backup verification…") { onStatus, cancellationSignal ->
+                operations.verifyBackup(selection, onStatus, cancellationSignal)
+            }
+            if (!started) operationError = "Another operation is already running."
+        }
+    }
+
+    val restoreDestinationPicker = rememberLauncherForActivityResult(PickTreeContract()) { destination ->
+        val sourceSelection = pendingRestoreSelection
+        val sourceGrant = pendingRestoreGrant
+        pendingRestoreSelection = null
+        pendingRestoreGrant = null
+
+        if (sourceSelection != null && sourceGrant != null) {
+            if (destination == null) {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { sourceGrant.release(context.contentResolver) }
+                }
+                operationStatus = "Restore cancelled before writing"
+            } else {
+                scope.launch {
+                    val destinationResult = withContext(Dispatchers.IO) {
+                        runCatching {
+                            SafPersistedGrant.persist(
+                                resolver = context.contentResolver,
+                                selection = destination,
+                                requireRead = true,
+                                requireWrite = true,
+                                requireTree = true
+                            )
+                        }
+                    }
+                    destinationResult.onSuccess { destinationGrant ->
+                        val savedTree = readGrant(context)
+                        val destinationIsSavedTree =
+                            savedTree?.first == destinationGrant.uriString
+                        if (destinationIsSavedTree && savedTree != null) {
+                            saveGrant(
+                                context,
+                                destinationGrant.uriString,
+                                savedTree.second or destinationGrant.modeFlags
+                            )
+                        }
+
+                        val started = startOperation("Preparing restore…") { onStatus, cancellationSignal ->
+                            try {
+                                operations.restoreBackup(
+                                    sourceSelection,
+                                    destinationGrant,
+                                    onStatus = onStatus,
+                                    onTransferProgress = { files, bytes, path ->
+                                        onStatus("Restoring $files files • ${formatBytes(bytes)} • $path")
+                                    },
+                                    cancellationSignal = cancellationSignal
+                                )
+                            } finally {
+                                runCatching { sourceGrant.release(context.contentResolver) }
+                                if (!destinationIsSavedTree) {
+                                    runCatching { destinationGrant.release(context.contentResolver) }
+                                }
+                            }
+                        }
+                        if (!started) {
+                            runCatching { sourceGrant.release(context.contentResolver) }
+                            if (!destinationIsSavedTree) {
+                                runCatching { destinationGrant.release(context.contentResolver) }
+                            }
+                            operationError = "Another operation is already running."
+                        }
+                    }.onFailure { failure ->
+                        withContext(Dispatchers.IO) {
+                            runCatching { sourceGrant.release(context.contentResolver) }
+                        }
+                        operationError = failure.message ?: "Could not access the restore destination."
+                    }
+                }
+            }
+        }
+    }
+
+    val restorePicker = rememberLauncherForActivityResult(
+        PickDocumentContract()
+    ) { selection ->
+        if (selection != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        SafPersistedGrant.persist(
+                            resolver = context.contentResolver,
+                            selection = selection,
+                            requireRead = true
+                        )
+                    }
+                }
+                result.onSuccess { grant ->
+                    pendingRestoreGrant = grant
+                    pendingRestoreSelection = SafPickerSelection(grant.uri, grant.modeFlags)
+                    operationStatus = "Choose where the restored files should be placed."
+                    restoreDestinationPicker.launch(null)
+                }.onFailure { failure ->
+                    operationError = failure.message ?: "Could not read the selected backup."
+                }
             }
         }
     }
@@ -141,6 +333,7 @@ fun NexoraApp() {
             StorageCard(
                 isConnected = isConnected,
                 isLoading = isLoading,
+                isBusy = isOperationRunning,
                 rootEntryCount = rootEntryCount,
                 message = storageMessage,
                 onChooseFolder = { folderPicker.launch(null) },
@@ -167,7 +360,30 @@ fun NexoraApp() {
             )
             SectionLabel("PLATFORM CORE")
             CoreCard(coreVersion)
-            RecentOperationsCard()
+            OperationsCard(
+                isConnected = isConnected,
+                isBusy = isOperationRunning,
+                status = operationStatus,
+                result = operationResult,
+                error = operationError,
+                onCancel = {
+                    activeCancellation?.cancel()
+                    operationStatus = "Stopping after the current Rust Core step…"
+                },
+                onCreateBackup = {
+                    backupPicker.launch(
+                        CreateDocumentRequest(
+                            displayName = "nexora-backup-${System.currentTimeMillis()}.zip"
+                        )
+                    )
+                },
+                onVerifyBackup = {
+                    verifyPicker.launch(arrayOf("application/zip", "application/octet-stream"))
+                },
+                onRestoreBackup = {
+                    restorePicker.launch(arrayOf("application/zip", "application/octet-stream"))
+                }
+            )
             Text(
                 text = "Offline-first foundation • Minecraft files remain under your control.",
                 style = MaterialTheme.typography.labelMedium,
@@ -258,6 +474,7 @@ private fun SectionLabel(label: String) {
 private fun StorageCard(
     isConnected: Boolean,
     isLoading: Boolean,
+    isBusy: Boolean,
     rootEntryCount: Int,
     message: String?,
     onChooseFolder: () -> Unit,
@@ -319,12 +536,16 @@ private fun StorageCard(
                 ) {
                     Button(
                         onClick = onChooseFolder,
+                        enabled = !isBusy,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(if (isConnected) "Change folder" else "Choose folder")
                     }
                     if (isConnected) {
-                        OutlinedButton(onClick = onDisconnect) {
+                        OutlinedButton(
+                            onClick = onDisconnect,
+                            enabled = !isBusy
+                        ) {
                             Text("Disconnect")
                         }
                     }
@@ -362,7 +583,7 @@ private fun CoreCard(coreVersion: String?) {
                 }
             )
             Text(
-                text = "Portable validation and file-safety logic.",
+                text = "Backup, verification, restore and portable path validation.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -371,7 +592,17 @@ private fun CoreCard(coreVersion: String?) {
 }
 
 @Composable
-private fun RecentOperationsCard() {
+private fun OperationsCard(
+    isConnected: Boolean,
+    isBusy: Boolean,
+    status: String,
+    result: String?,
+    error: String?,
+    onCancel: () -> Unit,
+    onCreateBackup: () -> Unit,
+    onVerifyBackup: () -> Unit,
+    onRestoreBackup: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -381,23 +612,79 @@ private fun RecentOperationsCard() {
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Recent activity",
+                text = "Backup & restore",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "No operations yet",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Backup, restore and pack management will appear here as they are integrated.",
+                text = "Create a verified backup, check an existing archive, or restore it into a new folder.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (isBusy) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.height(22.dp),
+                        strokeWidth = 2.dp
+                    )
+                    OutlinedButton(onClick = onCancel) {
+                        Text("Cancel")
+                    }
+                }
+            }
+            Text(
+                text = status,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (error != null) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface
+            )
+            if (result != null) {
+                Text(
+                    text = result,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (error != null) {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Button(
+                onClick = onCreateBackup,
+                enabled = isConnected && !isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Create backup from selected folder")
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onVerifyBackup,
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Verify backup")
+                }
+                OutlinedButton(
+                    onClick = onRestoreBackup,
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Restore backup")
+                }
+            }
         }
     }
 }

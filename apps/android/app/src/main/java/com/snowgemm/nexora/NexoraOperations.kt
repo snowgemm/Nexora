@@ -1,0 +1,262 @@
+package com.snowgemm.nexora
+
+import android.content.Context
+import android.os.CancellationSignal
+import android.os.StatFs
+import android.os.SystemClock
+import android.provider.DocumentsContract
+import com.snowgemm.nexora.core.NexoraNative
+import com.snowgemm.nexora.saf.SafDocumentGateway
+import com.snowgemm.nexora.saf.SafImportLimits
+import com.snowgemm.nexora.saf.SafPersistedGrant
+import com.snowgemm.nexora.saf.SafPickerSelection
+import com.snowgemm.nexora.saf.SafPartialExportException
+import com.snowgemm.nexora.saf.SafWorkspaceSnapshot
+import com.snowgemm.nexora.saf.SafTreeGateway
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+
+/**
+ * Coordinates SAF staging and path-based Rust Core operations.
+ *
+ * Invoke only from a blocking worker. Temporary private workspaces are always
+ * removed after success or failure.
+ */
+internal class NexoraOperations(context: Context) {
+    private val applicationContext = context.applicationContext
+
+    fun createBackupFromTree(
+        sourceGrant: SafPersistedGrant,
+        destination: SafPickerSelection,
+        onStatus: (String) -> Unit,
+        onTransferProgress: (Int, Long, String) -> Unit,
+        cancellationSignal: CancellationSignal
+    ): String {
+        var snapshot: SafWorkspaceSnapshot? = null
+        var archive: File? = null
+        var exportAttempted = false
+
+        try {
+            cancellationSignal.throwIfCanceled()
+            val treeProgress = ProgressThrottle()
+            val staged = SafTreeGateway(applicationContext, sourceGrant).importTreeToWorkspace(
+                limits = SafImportLimits(),
+                cancellationSignal = cancellationSignal,
+                onProgress = { progress ->
+                    if (treeProgress.shouldReport(progress.totalBytesCopied, progress.filesCompleted)) {
+                        onTransferProgress(
+                            progress.filesCompleted,
+                            progress.totalBytesCopied,
+                            progress.currentRelativePath
+                        )
+                    }
+                }
+            )
+            snapshot = staged
+            cancellationSignal.throwIfCanceled()
+
+            val archiveParent = staged.directory.parentFile
+                ?: throw IOException("Private staging parent is missing")
+            val archiveFile = File(archiveParent, "backup-${UUID.randomUUID()}.nexora.zip")
+            archive = archiveFile
+
+            requireAdditionalSpace(archiveParent, staged.report.totalBytes)
+            onStatus("Creating and verifying the backup with Rust Core…")
+            val receipt = NexoraNative.createBackup(staged.directory, archiveFile)
+            cancellationSignal.throwIfCanceled()
+            onStatus("Exporting the verified backup through Android Storage Access Framework…")
+
+            exportAttempted = true
+            val exportProgress = ProgressThrottle()
+            SafDocumentGateway(applicationContext).exportFileToDocument(
+                sourceFile = archiveFile,
+                selection = destination,
+                displayName = "nexora-backup.nexora.zip",
+                maxBytes = 3L * 1024 * 1024 * 1024,
+                cancellationSignal = cancellationSignal,
+                onProgress = { bytes ->
+                    if (exportProgress.shouldReport(bytes)) {
+                        onStatus("Exported ${formatBytes(bytes)} of ${formatBytes(receipt.archiveSizeBytes)}")
+                    }
+                }
+            )
+            return "Backup created: ${receipt.fileCount} files, ${formatBytes(receipt.totalSizeBytes)}. Exported to the selected destination."
+        } catch (failure: Exception) {
+            val failureBeforeGatewayCleanup = !exportAttempted ||
+                (failure !is SafPartialExportException &&
+                    failure !is android.os.OperationCanceledException)
+            if (failureBeforeGatewayCleanup) {
+                val deleted = try {
+                    DocumentsContract.deleteDocument(
+                        applicationContext.contentResolver,
+                        destination.uri
+                    )
+                } catch (_: Exception) {
+                    false
+                }
+                if (!deleted) {
+                    throw IOException(
+                        "Backup did not complete; the selected destination document may remain.",
+                        failure
+                    )
+                }
+            }
+            throw failure
+        } finally {
+            archive?.delete()
+            snapshot?.close()
+        }
+    }
+
+    fun verifyBackup(
+        selection: SafPickerSelection,
+        onStatus: (String) -> Unit,
+        cancellationSignal: CancellationSignal
+    ): String {
+        cancellationSignal.throwIfCanceled()
+        val importProgress = ProgressThrottle()
+        val workspaceFile = SafDocumentGateway(applicationContext).importDocumentToWorkspace(
+            selection = selection,
+            displayName = "backup.nexora.zip",
+            maxBytes = 3L * 1024 * 1024 * 1024,
+            cancellationSignal = cancellationSignal,
+            onProgress = { bytes ->
+                if (importProgress.shouldReport(bytes)) {
+                    onStatus("Importing backup: ${formatBytes(bytes)}")
+                }
+            }
+        )
+        try {
+            onStatus("Verifying archive manifest, file sizes and SHA-256 hashes with Rust Core…")
+            cancellationSignal.throwIfCanceled()
+            val report = NexoraNative.verifyBackup(workspaceFile.file)
+            cancellationSignal.throwIfCanceled()
+            return "Backup verified: ${report.fileCount} files, ${formatBytes(report.totalSizeBytes)}. Format v${report.formatVersion}."
+        } finally {
+            workspaceFile.close()
+        }
+    }
+
+    fun restoreBackup(
+        selection: SafPickerSelection,
+        destinationGrant: SafPersistedGrant,
+        onStatus: (String) -> Unit,
+        onTransferProgress: (Int, Long, String) -> Unit,
+        cancellationSignal: CancellationSignal
+    ): String {
+        cancellationSignal.throwIfCanceled()
+        val importProgress = ProgressThrottle()
+        val workspaceFile = SafDocumentGateway(applicationContext).importDocumentToWorkspace(
+            selection = selection,
+            displayName = "backup.nexora.zip",
+            maxBytes = 3L * 1024 * 1024 * 1024,
+            cancellationSignal = cancellationSignal,
+            onProgress = { bytes ->
+                if (importProgress.shouldReport(bytes)) {
+                    onStatus("Importing backup: ${formatBytes(bytes)}")
+                }
+            }
+        )
+        val restoreParent = workspaceFile.file.parentFile ?: run {
+            workspaceFile.close()
+            throw IOException("Private staging parent is missing")
+        }
+        val restoredDirectory = File(restoreParent, "restored-${UUID.randomUUID()}")
+
+        try {
+            onStatus("Verifying backup before restore…")
+            cancellationSignal.throwIfCanceled()
+            val plan = NexoraNative.planRestore(workspaceFile.file, restoredDirectory)
+            cancellationSignal.throwIfCanceled()
+            requireAdditionalSpace(restoreParent, plan.totalSizeBytes)
+            if (!plan.canRestoreAtomically || plan.destinationRootExists || plan.conflictCount != 0) {
+                throw IOException("Restore preview found an unexpected destination conflict")
+            }
+            cancellationSignal.throwIfCanceled()
+
+            onStatus("Restoring ${plan.fileCount} files into private staging…")
+            val restored = NexoraNative.restoreBackup(workspaceFile.file, restoredDirectory)
+            cancellationSignal.throwIfCanceled()
+            if (restored.fileCount != plan.fileCount ||
+                restored.totalSizeBytes != plan.totalSizeBytes
+            ) {
+                throw IOException("Restore result does not match the verified backup manifest")
+            }
+
+            onStatus("Writing restored files into a new folder in the selected SAF destination…")
+            val restoreProgress = ProgressThrottle()
+            val exported = SafTreeGateway(applicationContext, destinationGrant).exportWorkspaceToNewChild(
+                sourceDirectory = restoredDirectory,
+                displayName = "Restored-${UUID.randomUUID().toString().take(8)}",
+                limits = SafImportLimits(),
+                cancellationSignal = cancellationSignal,
+                onProgress = { progress ->
+                    if (restoreProgress.shouldReport(progress.totalBytesCopied, progress.filesCompleted)) {
+                        onTransferProgress(
+                            progress.filesCompleted,
+                            progress.totalBytesCopied,
+                            progress.currentRelativePath
+                        )
+                    }
+                }
+            )
+            return "Restore completed: ${restored.fileCount} files in '${exported.displayName}'. ${formatBytes(restored.totalSizeBytes)} restored."
+        } finally {
+            restoredDirectory.deleteRecursively()
+            workspaceFile.close()
+        }
+    }
+}
+
+
+private class ProgressThrottle(
+    private val minByteDelta: Long = 1024L * 1024,
+    private val minFileDelta: Int = 8,
+    private val minIntervalMs: Long = 250L
+) {
+    private var lastBytes = 0L
+    private var lastFiles = 0
+    private var lastUpdateMs = 0L
+
+    fun shouldReport(bytes: Long, files: Int? = null): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val bytesChanged = bytes >= lastBytes && bytes - lastBytes >= minByteDelta
+        val filesChanged = files != null && files >= lastFiles && files - lastFiles >= minFileDelta
+        val timeElapsed = now - lastUpdateMs >= minIntervalMs
+        if (!timeElapsed || (!bytesChanged && !filesChanged)) return false
+
+        lastBytes = bytes
+        if (files != null) lastFiles = files
+        lastUpdateMs = now
+        return true
+    }
+}
+
+private fun requireAdditionalSpace(directory: File, additionalBytes: Long) {
+    val reserveBytes = 64L * 1024 * 1024
+    if (additionalBytes < 0L || additionalBytes > Long.MAX_VALUE - reserveBytes) {
+        throw IOException("The requested operation exceeds the supported storage budget")
+    }
+    val requiredBytes = additionalBytes + reserveBytes
+    val availableBytes = StatFs(directory.absolutePath).availableBytes
+    if (availableBytes < requiredBytes) {
+        throw IOException(
+            "Not enough private storage: need ${formatBytes(requiredBytes)}, " +
+                "have ${formatBytes(availableBytes)} available."
+        )
+    }
+}
+
+internal fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = arrayOf("KiB", "MiB", "GiB")
+    var value = bytes.toDouble()
+    var unit = units[0]
+    for (index in units.indices) {
+        value /= 1024.0
+        unit = units[index]
+        if (value < 1024.0 || index == units.lastIndex) break
+    }
+    return String.format(java.util.Locale.ROOT, "%.1f %s", value, unit)
+}

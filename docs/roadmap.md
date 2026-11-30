@@ -64,9 +64,9 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Define the SAF permission, URI, staging, provider-failure, and Android-version boundary in [docs/android-saf.md](android-saf.md).
 - [x] Add the initial `apps/android/saf` Kotlin library with tree/file picker contracts, persisted URI grants, bounded tree/document staging, portable path validation, backup export, unit tests, and Android Gradle CI.
 - [ ] Add a local DocumentsProvider test harness and instrumented tests for read/write, revoked/moved grants, partial writes, cancellation, process death, and Android 10/11+ behavior.
-- [x] Add a narrow JNI bridge for Core version diagnostics and portable archive-path validation; Rust/JVM ABI symbols are packaged by Android CI.
-- [ ] Connect private staging paths to Rust backup/restore APIs on a blocking worker and verify operations end to end.
-- [ ] Execute the JNI methods on an Android emulator/device; compile and package checks are not runtime proof.
+- [x] Add a narrow JNI bridge for Core version, archive-path validation, backup creation, verification, restore preview and restore; Android CI checks all exported symbols for both ABIs.
+- [x] Connect private SAF staging paths to Rust backup/verify/restore APIs on a blocking worker and expose progress/error/cancellation status in Compose.
+- [ ] Execute the JNI methods on an Android emulator/device; compile, host tests and APK packaging are not runtime proof.
 
 ### Implementation
 
@@ -77,7 +77,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Add supported split-package inspection after format validation.
 - [ ] Delegate package installation to Android's package installer with system confirmation.
 - [ ] Import/export worlds and supported pack formats through tested SAF provider operations.
-- [ ] Implement provider-backed restore with explicit collision handling and best-effort rollback for partial failures.
+- [x] Implement provider-backed restore into a new SAF child folder with preflight validation and best-effort rollback for partial failures; external provider validation remains open.
 
 **Exit criteria:** tested on supported Android versions and devices; package installation remains OS-controlled.
 

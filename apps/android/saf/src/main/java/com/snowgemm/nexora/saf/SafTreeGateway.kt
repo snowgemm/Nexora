@@ -79,11 +79,13 @@ class SafTreeGateway(
     ): SafWorkspaceSnapshot {
         requireReadAccess()
         limits.validate()
+        cancellationSignal?.throwIfCanceled()
         val workspace = createWorkspace()
         val state = ImportState(limits, cancellationSignal, onProgress)
 
         try {
             ensureFreeSpace(workspace, limits.minFreeSpaceBytes)
+            cancellationSignal?.throwIfCanceled()
             val rootId = DocumentsContract.getTreeDocumentId(grant.uri)
             copyDirectory(
                 parentDocumentId = rootId,
@@ -94,6 +96,7 @@ class SafTreeGateway(
                 depth = 0,
                 state = state
             )
+            cancellationSignal?.throwIfCanceled()
             return SafWorkspaceSnapshot(
                 directory = workspace,
                 report = SafImportReport(state.filesCompleted, state.totalBytesCopied)
@@ -101,6 +104,185 @@ class SafTreeGateway(
         } catch (failure: Exception) {
             workspace.deleteRecursively()
             throw failure
+        }
+    }
+
+
+    /**
+     * Restores a private workspace into a newly-created child directory in this SAF tree.
+     *
+     * SAF providers do not offer a transaction across multiple documents. If a write fails,
+     * this method attempts to delete every document created by this operation and reports
+     * whether cleanup was complete.
+     */
+    fun exportWorkspaceToNewChild(
+        sourceDirectory: File,
+        displayName: String,
+        limits: SafImportLimits = SafImportLimits(),
+        cancellationSignal: CancellationSignal? = null,
+        onProgress: ((SafTransferProgress) -> Unit)? = null
+    ): SafTreeExportReport {
+        grant.requirePersistedAccess(resolver, requireRead = false, requireWrite = true)
+        limits.validate()
+        cancellationSignal?.throwIfCanceled()
+        val safeRootName = PortableDocumentName.validateSegment(displayName)
+        val workspaceTree = SafWorkspaceTreeScanner.scan(
+            sourceDirectory = sourceDirectory,
+            workspaceBase = workspaceBase,
+            limits = limits,
+            cancellationSignal = cancellationSignal
+        )
+        cancellationSignal?.throwIfCanceled()
+        val rootDocumentId = DocumentsContract.getTreeDocumentId(grant.uri)
+        val rootUri = DocumentsContract.buildDocumentUriUsingTree(grant.uri, rootDocumentId)
+        requireDirectorySupportsCreate(rootUri)
+
+        val createdDocuments = ArrayList<Uri>(workspaceTree.entries.size + 1)
+        val directoryUris = HashMap<String, Uri>()
+        var filesCompleted = 0
+        var totalBytesWritten = 0L
+
+        try {
+            cancellationSignal?.throwIfCanceled()
+            val destinationRoot = DocumentsContract.createDocument(
+                resolver,
+                rootUri,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                safeRootName
+            ) ?: throw IOException("The document provider could not create the restore directory")
+            createdDocuments += destinationRoot
+            directoryUris[""] = destinationRoot
+            cancellationSignal?.throwIfCanceled()
+
+            for (entry in workspaceTree.entries) {
+                cancellationSignal?.throwIfCanceled()
+                val segments = entry.relativePath.split('/')
+                val parentPath = segments.dropLast(1).joinToString("/")
+                val parentUri = directoryUris[parentPath]
+                    ?: throw IOException("A restore parent directory was not created: " + parentPath)
+                val name = segments.last()
+
+                if (entry.isDirectory) {
+                    val directory = DocumentsContract.createDocument(
+                        resolver,
+                        parentUri,
+                        DocumentsContract.Document.MIME_TYPE_DIR,
+                        name
+                    ) ?: throw IOException("The document provider could not create " + entry.relativePath)
+                    createdDocuments += directory
+                    directoryUris[entry.relativePath] = directory
+                    continue
+                }
+
+                val document = DocumentsContract.createDocument(
+                    resolver,
+                    parentUri,
+                    "application/octet-stream",
+                    name
+                ) ?: throw IOException("The document provider could not create " + entry.relativePath)
+                createdDocuments += document
+
+                val output = resolver.openOutputStream(document, "w")
+                    ?: throw IOException("The document provider did not open " + entry.relativePath)
+                val copied = entry.file.inputStream().use { input ->
+                    output.use { target ->
+                        BoundedStreamCopier.copy(
+                            input = input,
+                            output = target,
+                            path = entry.relativePath,
+                            maxFileBytes = limits.maxFileBytes,
+                            remainingTotalBytes = limits.maxTotalBytes - totalBytesWritten,
+                            checkCancelled = { cancellationSignal?.throwIfCanceled() },
+                            onBytesCopied = { count ->
+                                totalBytesWritten += count.toLong()
+                                onProgress?.invoke(
+                                    SafTransferProgress(
+                                        filesCompleted = filesCompleted,
+                                        totalBytesCopied = totalBytesWritten,
+                                        currentRelativePath = entry.relativePath
+                                    )
+                                )
+                            }
+                        ).also { target.flush() }
+                    }
+                }
+                if (copied != entry.sizeBytes || entry.file.length() != entry.sizeBytes) {
+                    throw IOException("A restored source file changed during SAF export: " + entry.relativePath)
+                }
+                filesCompleted += 1
+                onProgress?.invoke(
+                    SafTransferProgress(
+                        filesCompleted = filesCompleted,
+                        totalBytesCopied = totalBytesWritten,
+                        currentRelativePath = entry.relativePath
+                    )
+                )
+            }
+
+            cancellationSignal?.throwIfCanceled()
+            if (filesCompleted != workspaceTree.fileCount ||
+                totalBytesWritten != workspaceTree.totalBytes
+            ) {
+                throw IOException("SAF restore output does not match the preflighted workspace")
+            }
+            return SafTreeExportReport(
+                documentUri = destinationRoot,
+                displayName = safeRootName,
+                fileCount = filesCompleted,
+                totalBytesWritten = totalBytesWritten
+            )
+        } catch (failure: Exception) {
+            var remainingDocuments = 0
+            for (document in createdDocuments.asReversed()) {
+                val deleted = try {
+                    DocumentsContract.deleteDocument(resolver, document)
+                } catch (_: Exception) {
+                    false
+                }
+                if (!deleted) remainingDocuments += 1
+            }
+            if (failure is android.os.OperationCanceledException && remainingDocuments == 0) {
+                throw failure
+            }
+            throw SafPartialTreeExportException(
+                documentUri = createdDocuments.firstOrNull(),
+                displayName = safeRootName,
+                cleanupComplete = remainingDocuments == 0,
+                remainingDocuments = remainingDocuments,
+                cause = failure
+            )
+        }
+    }
+
+    private fun requireDirectorySupportsCreate(directoryUri: Uri) {
+        val cursor = resolver.query(
+            directoryUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_FLAGS
+            ),
+            null,
+            null,
+            null
+        ) ?: throw IOException("The document provider could not inspect the destination folder")
+
+        cursor.use { result ->
+            val mimeIndex = result.getColumnIndexOrThrow(
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            val flagsIndex = result.getColumnIndexOrThrow(
+                DocumentsContract.Document.COLUMN_FLAGS
+            )
+            if (!result.moveToFirst() || result.isNull(mimeIndex) || result.isNull(flagsIndex)) {
+                throw IOException("The document provider returned incomplete destination metadata")
+            }
+            if (result.getString(mimeIndex) != DocumentsContract.Document.MIME_TYPE_DIR) {
+                throw IOException("The selected SAF destination is not a directory")
+            }
+            val flags = result.getInt(flagsIndex)
+            if ((flags and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) == 0) {
+                throw IOException("The selected SAF destination does not support creating documents")
+            }
         }
     }
 

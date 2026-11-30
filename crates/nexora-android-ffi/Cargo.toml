@@ -12,3 +12,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 jni.workspace = true
 nexora-core = { path = "../nexora-core" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"

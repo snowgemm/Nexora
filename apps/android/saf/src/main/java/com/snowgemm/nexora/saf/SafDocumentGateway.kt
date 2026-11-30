@@ -38,18 +38,20 @@ class SafDocumentGateway(context: Context) {
         require((selection.grantFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
             "The document picker did not grant read access"
         }
-        require(maxBytes in 1..MAX_SINGLE_DOCUMENT_BYTES) {
-            "maxBytes must be between 1 byte and 1 GiB"
+        require(maxBytes in 1..MAX_BACKUP_DOCUMENT_BYTES) {
+            "maxBytes must be between 1 byte and 3 GiB"
         }
         val safeName = PortableDocumentName.validateSegment(displayName)
         if (isVirtualDocument(selection.uri)) {
             throw IOException("Virtual documents are not supported: " + safeName)
         }
 
+        cancellationSignal?.throwIfCanceled()
         val workspace = createWorkspace("document")
         val destination = File(workspace, "payload")
         try {
             ensureFreeSpace(workspace, MIN_FREE_SPACE_RESERVE_BYTES)
+            cancellationSignal?.throwIfCanceled()
             val input = resolver.openInputStream(selection.uri)
                 ?: throw IOException("The document provider did not open an input stream")
             var progressBytes = 0L
@@ -76,6 +78,7 @@ class SafDocumentGateway(context: Context) {
                     }
                 }
             }
+            cancellationSignal?.throwIfCanceled()
             return SafWorkspaceFile(destination, safeName, copied)
         } catch (failure: Exception) {
             workspace.deleteRecursively()
@@ -111,6 +114,7 @@ class SafDocumentGateway(context: Context) {
         }
 
         try {
+            cancellationSignal?.throwIfCanceled()
             val output = resolver.openOutputStream(selection.uri, "w")
                 ?: throw IOException("The document provider did not open an output stream")
             var progressBytes = 0L
@@ -133,12 +137,16 @@ class SafDocumentGateway(context: Context) {
             if (copied != expectedSize || sourceFile.length() != expectedSize) {
                 throw IOException("Source file changed during SAF export")
             }
+            cancellationSignal?.throwIfCanceled()
             return SafExportReport(selection.uri, safeName, copied)
         } catch (failure: Exception) {
             val deleted = try {
                 DocumentsContract.deleteDocument(resolver, selection.uri)
             } catch (_: Exception) {
                 false
+            }
+            if (failure is android.os.OperationCanceledException && deleted) {
+                throw failure
             }
             throw SafPartialExportException(selection.uri, deleted, failure)
         }

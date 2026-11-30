@@ -111,3 +111,25 @@ class SafPartialExportException(
     },
     cause
 )
+
+data class SafTreeExportReport(
+    val documentUri: Uri,
+    val displayName: String,
+    val fileCount: Int,
+    val totalBytesWritten: Long
+)
+
+class SafPartialTreeExportException(
+    val documentUri: Uri?,
+    val displayName: String,
+    val cleanupComplete: Boolean,
+    val remainingDocuments: Int,
+    cause: Exception
+) : IOException(
+    if (cleanupComplete) {
+        "SAF restore failed; all documents created by the operation were removed"
+    } else {
+        "SAF restore failed; $remainingDocuments incomplete document(s) may remain under '$displayName'"
+    },
+    cause
+)

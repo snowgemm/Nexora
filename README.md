@@ -4,7 +4,7 @@
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. The project aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation, and licensing constraints.
 
-> **Project status: foundation / pre-alpha.** The shared Rust core now has typed installation models, SQLite metadata persistence, operation history, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine with tests and CI. The repository now contains a first Compose Android app shell, a Kotlin SAF library, and a small JNI bridge that calls Rust Core path validation. The app can request and persist a user-granted folder permission and inspect its top-level entries. Backup/restore is not yet wired end to end; there is no game installer, Minecraft runtime, APK inspector, or release. Device/provider integrations remain unverified.
+> **Project status: foundation / pre-alpha.** The shared Rust core has typed installation models, SQLite metadata persistence, file hashing, bounded ZIP inspection/extraction, and a manifest-backed backup/verification/restore engine. The Android app now has a Compose shell, user-granted SAF folder access, and JNI calls into Rust Core for backup creation, archive verification, restore planning, and new-directory restore. The app can create and export a backup, verify a selected archive, and restore it into a new folder in a user-selected SAF destination. Provider restore uses best-effort cleanup rather than an atomic transaction; synchronous Rust calls cannot be interrupted mid-call. Emulator/physical-device and external DocumentsProvider validation remain open. Nexora still has no Minecraft installer, game runtime, APK inspector, or release.
 
 ## Vision
 
@@ -112,6 +112,14 @@ The library currently contains typed edition/platform/installation models, SQLit
 ## Android app build
 
 The Android app is a native Compose module. Rust is built separately as a JNI shared library and packaged from `apps/android/app/src/main/jniLibs`; generated `.so` files are intentionally ignored by Git. Use `scripts/build-android-native.sh` before the Gradle build. The script targets 64-bit ARM phones and x86-64 emulators. The app remains usable without the native library, but reports the Rust bridge as unavailable.
+
+### Android backup operations
+
+- **Create:** copy the user-selected SAF tree into bounded private staging, create and verify the ZIP with Rust Core, then export the archive using `ACTION_CREATE_DOCUMENT`.
+- **Verify:** import a user-selected archive into private staging and run Rust manifest, entry-set, size and SHA-256 verification.
+- **Restore:** import and verify the archive, preview a new private destination, restore with Rust Core, then create a new child directory and files in the selected SAF tree. Existing documents are not merged or overwritten.
+
+SAF multi-document restore is not atomic. On provider failure Nexora attempts to delete documents created by that operation and reports whether cleanup completed. Cancellation stops SAF streaming; a synchronous Rust call finishes before cancellation is observed at the next boundary. All archive work runs on `Dispatchers.IO`, not the Compose main thread.
 
 ## Roadmap
 

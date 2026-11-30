@@ -1,9 +1,9 @@
 # Android Storage Access Framework Integration Contract
 
-**Status:** initial Kotlin SAF library and Compose app integration are implemented. A small JNI bridge now reports the Rust Core version and validates archive paths. Provider-backed restore, instrumented tests, and physical-device execution are still pending.  
+**Status:** the Compose app, Kotlin SAF staging/export, JNI backup APIs, and provider-backed new-directory restore path are implemented. Rust JNI handles create, verify, preview, and filesystem restore. Kotlin handles SAF staging and writes a new SAF folder with best-effort rollback. Local DocumentsProvider instrumentation and physical-device execution remain pending.  
 **Reviewed:** 2026-11-30.
 
-This document defines the Android storage boundary for Nexora. `apps/android/app` is a minimal Compose application shell. `apps/android/saf` implements picker contracts, persisted URI grants, bounded tree/document staging into private cache, portable-name checks, and backup export. The app now connects folder selection and root listing to this library. It is not yet a Minecraft launcher or a claim that Bedrock world management is complete.
+This document defines the Android storage boundary for Nexora. `apps/android/app` is the Compose application shell. `apps/android/saf` implements picker contracts, persisted URI grants, bounded tree/document staging into private cache, portable-name checks, backup export, and provider-backed restore into a new child directory. `NexoraOperations` connects those operations to the Rust backup engine through private filesystem paths. This is not yet a Minecraft launcher or a claim that Bedrock app-private world access is complete.
 
 ## Implementation snapshot
 
@@ -12,10 +12,11 @@ Implemented in `apps/android/saf`:
 - `ACTION_OPEN_DOCUMENT_TREE` and `ACTION_OPEN_DOCUMENT` picker contracts, plus `ACTION_CREATE_DOCUMENT` for backup export.
 - Persistable read/write grant handling with revocation checks.
 - Bounded directory/document streaming into app-private cache workspaces.
+- SAF restore export into a newly-created child directory, with preflight validation and best-effort deletion of documents created by a failed operation.
 - Entry, file-count, per-file, total-byte, depth, and free-space-reserve limits; cancellation checks; duplicate/case-collision and reserved-path rejection.
 - JVM unit tests for portable paths, transfer budgets, progress, cancellation, and limit validation; Android SDK/Gradle CI builds and tests the library.
 
-Implemented outside this library: Compose shell and JNI Core version/path-validation methods. Not implemented yet: JNI calls to Core backup/restore, SAF-provider restore, local DocumentsProvider instrumentation tests, process-death/low-storage device validation, and physical-device/provider matrix.
+Implemented outside this library: Compose backup/verify/restore controls, `NexoraOperations`, and JNI Core create/verify/plan/restore methods. Not implemented yet: local DocumentsProvider instrumentation tests, process-death/low-storage device validation, and physical-device/provider matrix.
 
 ## 1. Decision
 
@@ -75,13 +76,14 @@ Therefore Nexora must not promise direct access to Minecraft's app-private Bedro
 ### Restore into a selected SAF tree
 
 1. Read the selected backup URI into a bounded app-private temporary archive.
-2. Run verify_backup and plan_restore before changing provider content.
-3. Require an explicit user-selected destination and a collision policy. Initial safe default: refuse existing target names; do not merge or overwrite silently.
-4. Restore through the existing Core API into a new app-private staging directory.
-5. Create destination directories and files through DocumentsContract and stream staged file bytes to provider output streams.
-6. Track created document IDs. If a later write fails, attempt best-effort cleanup of files created by this operation and report any cleanup failures.
+2. Run `plan_restore` before creating any provider documents; this verifies the manifest, archive entry set, file sizes, and SHA-256 digests while producing the restore preview.
+3. Require an explicit user-selected destination tree. The first implementation always creates a new child folder with a generated name; it never merges into existing user content.
+4. Restore through the Rust Core API into a new app-private staging directory. Core re-checks entry paths, file sizes, manifest membership, and SHA-256 digests.
+5. Preflight the staging tree for symlinks, special files, non-portable names, case collisions, file/entry/depth limits, and total bytes before writing to SAF.
+6. Query the destination's `FLAG_DIR_SUPPORTS_CREATE` capability, create the new folder and descendants through `DocumentsContract.createDocument`, and stream each regular file to its provider output stream.
+7. Track every created document URI. If a later write fails or streaming is cancelled, attempt reverse-order deletion of all created documents and report whether cleanup completed.
 
-SAF providers do not promise filesystem rename semantics or a transaction spanning multiple documents. Unlike the current filesystem restore API, a provider-backed multi-file restore cannot be described as atomic. UI and operation history must communicate partial failure accurately.
+SAF providers do not promise filesystem rename semantics or a transaction spanning multiple documents. Unlike Rust's filesystem restore API, provider-backed restore is not atomic. The UI reports that a new folder is being written and surfaces partial-cleanup failures; it never claims that a provider rollback is guaranteed.
 
 ## 5. Resource and security rules
 
@@ -94,15 +96,17 @@ SAF providers do not promise filesystem rename semantics or a transaction spanni
 - Do not log full URI strings, document names containing private data, or absolute paths.
 - Do not delete or overwrite source documents as part of backup.
 - Check provider flags before write/delete operations. A read grant is not a write grant.
-- Cancellation must close active streams and stop before creating additional destination files.
+- Cancellation must close active streams and stop before creating additional destination files. Synchronous Rust operations finish their current call before Kotlin observes cancellation and proceeds to cleanup.
 
 ## 6. Kotlin/Core boundary
 
-The Android implementation keeps SAF orchestration in Kotlin and calls a narrow Rust JNI library. The current bridge is deliberately limited to Core version and archive-path validation; it does not yet cross the boundary with streams, file handles, or backup job objects. Kotlin stages selected content in app-private paths. Add further JNI methods only when their ownership, cancellation, error, and threading contracts are explicit. A stream-native API or UniFFI may be evaluated later if it reduces staging costs without complicating provider ownership.
+The Android implementation keeps SAF orchestration in Kotlin and passes only app-private filesystem paths to the JNI adapter. The JNI surface exports `nativeCreateBackup`, `nativeVerifyBackup`, `nativePlanRestore`, and `nativeRestoreBackup`, plus Core version and portable path validation. Results use a small JSON envelope with a success flag and either typed summary fields or an error message; no `content://` URI crosses JNI.
+
+The JNI calls are synchronous and must run on `Dispatchers.IO`. SAF transfer stages receive an Android `CancellationSignal`; cancellation can stop streaming and provider writes, but it cannot interrupt a Rust call already executing. Kotlin checks cancellation immediately after each native call and cleans private workspaces. A future native cancellation API may be considered only if long-running Core operations need cooperative interruption.
 
 ## 7. Required validation before shipping
 
-- Unit-test path validation, duplicate handling, bounded stream limits, progress, cancellation, and limit validation. Add tests for cleanup and partial writes as the provider restore path is introduced.
+- Unit-test path validation, duplicate handling, bounded stream limits, progress, cancellation, workspace preflight, and limit validation. Provider cleanup and partial-write behavior still need instrumentation tests.
 - Instrumented tests with a local DocumentsProvider for read-only, write-only, revoked, moved, deleted, virtual-document, create, partial-write, and cleanup cases.
 - Test on Android 10 and Android 11+ to verify the documented tree restrictions.
 - Test low-storage conditions and process death during staging and restore.
@@ -118,4 +122,4 @@ The Android implementation keeps SAF orchestration in Kotlin and calls a narrow 
 
 ## Exit criteria
 
-This contract is complete when the Android application shell is created and the Kotlin SAF adapter, Rust staging calls, provider-backed restore, failure handling, and device test matrix above are implemented and verified. The current library is an initial implementation slice; full SAF integration remains pending.
+This contract is complete when the Compose app, Kotlin SAF adapter, Rust backup calls, provider-backed restore, failure handling, local DocumentsProvider tests, and device/provider matrix above are implemented and verified. The code integration is in place; provider and device validation remains pending.

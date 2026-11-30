@@ -76,5 +76,9 @@ jobs:
             LIB="app/src/main/jniLibs/$ABI/libnexora_android_ffi.so"
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeCoreVersion"
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeValidateArchivePath"
+            "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeCreateBackup"
+            "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeVerifyBackup"
+            "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativePlanRestore"
+            "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeRestoreBackup"
             unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Fq "lib/$ABI/libnexora_android_ffi.so"
           done
