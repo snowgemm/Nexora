@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 if ! command -v cargo-ndk >/dev/null 2>&1; then
-  echo "cargo-ndk is required. Install it with: cargo install cargo-ndk --version 3.1.2 --locked" >&2
+  echo "cargo-ndk is required. Install it with: cargo install cargo-ndk --version 4.1.2 --locked" >&2
   exit 1
 fi
 

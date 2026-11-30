@@ -57,14 +57,17 @@ jobs:
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.89.0 --profile minimal
+
       - name: Install Android Rust targets
-        run: rustup target add aarch64-linux-android x86_64-linux-android
+        run: rustup target add --toolchain 1.89.0 aarch64-linux-android x86_64-linux-android
 
       - name: Check native build script syntax
         run: bash -n scripts/build-android-native.sh
 
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --version 3.1.2 --locked
+        run: cargo install cargo-ndk --version 4.1.2 --locked
 
       - name: Build Rust JNI libraries
         run: bash scripts/build-android-native.sh
@@ -110,6 +113,7 @@ jobs:
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativePlanRestore"
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeRestoreBackup"
             unzip -Z1 "$DEBUG_APK" | grep -Fq "lib/$ABI/libnexora_android_ffi.so"
+            unzip -Z1 "$RELEASE_APK" | grep -Fq "lib/$ABI/libnexora_android_ffi.so"
           done
 
       - name: Upload debug APK

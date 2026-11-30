@@ -8,7 +8,7 @@ Nexora is pre-alpha. APIs, file formats and UI flows may change while platform b
 - JDK 17.
 - Android SDK Platform 36 and Build Tools 36.0.0.
 - Android NDK 28.2.13676358.
-- `cargo-ndk` 3.1.2 for Android native builds.
+- `cargo-ndk` 4.1.2 for Android native builds.
 - Gradle 9.6.0 through the committed Gradle Wrapper.
 
 ## Rust checks
@@ -26,7 +26,7 @@ cargo test --workspace --all-targets
 Build the JNI libraries first:
 
 ```bash
-cargo install cargo-ndk --version 3.1.2 --locked
+cargo install cargo-ndk --version 4.1.2 --locked
 rustup target add aarch64-linux-android x86_64-linux-android
 bash scripts/build-android-native.sh
 ```
