@@ -1,5 +1,6 @@
 package com.snowgemm.nexora.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.snowgemm.nexora.NexoraOperations
+import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
 import com.snowgemm.nexora.core.NexoraNative
 import com.snowgemm.nexora.formatBytes
@@ -61,7 +63,8 @@ private const val TREE_FLAGS_KEY = "tree_flags"
 
 @Composable
 fun NexoraApp() {
-    val context = LocalContext.current.applicationContext
+    val activityContext = LocalContext.current
+    val context = activityContext.applicationContext
     val scope = rememberCoroutineScope()
 
     val operations = remember(context) { NexoraOperations(context) }
@@ -81,6 +84,7 @@ fun NexoraApp() {
     var bedrockStatus by remember { mutableStateOf<BedrockInstallationStatus?>(null) }
     var isCheckingBedrock by remember { mutableStateOf(false) }
     var bedrockCheckError by remember { mutableStateOf<String?>(null) }
+    var bedrockLaunchError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose { activeCancellation?.cancel() }
@@ -302,9 +306,28 @@ fun NexoraApp() {
         }
     }
 
+    fun openBedrock() {
+        bedrockLaunchError = null
+        val launchIntent = activityContext.packageManager.getLaunchIntentForPackage(
+            BedrockInstallationDetector.PACKAGE_NAME
+        )
+        if (launchIntent == null) {
+            bedrockLaunchError = "Android could not find a launchable Minecraft activity. Check the installation again."
+            return
+        }
+        try {
+            activityContext.startActivity(launchIntent)
+        } catch (_: ActivityNotFoundException) {
+            bedrockLaunchError = "Minecraft is no longer available to open. Check the installation again."
+        } catch (_: SecurityException) {
+            bedrockLaunchError = "Android blocked the request to open Minecraft."
+        }
+    }
+
     suspend fun refreshBedrockStatus() {
         isCheckingBedrock = true
         bedrockCheckError = null
+        bedrockLaunchError = null
         try {
             bedrockStatus = withContext(Dispatchers.IO) {
                 operations.detectBedrockInstallation()
@@ -367,6 +390,8 @@ fun NexoraApp() {
                 status = bedrockStatus,
                 isChecking = isCheckingBedrock,
                 error = bedrockCheckError,
+                launchError = bedrockLaunchError,
+                onOpen = ::openBedrock,
                 onCheckAgain = { scope.launch { refreshBedrockStatus() } }
             )
             SectionLabel("YOUR LIBRARY")
@@ -509,6 +534,8 @@ private fun BedrockCard(
     status: BedrockInstallationStatus?,
     isChecking: Boolean,
     error: String?,
+    launchError: String?,
+    onOpen: () -> Unit,
     onCheckAgain: () -> Unit
 ) {
     Card(
@@ -552,10 +579,24 @@ private fun BedrockCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Button(
+                    onClick = onOpen,
+                    enabled = !isChecking,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open Minecraft")
+                }
             }
             if (error != null) {
                 Text(
                     text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            if (launchError != null) {
+                Text(
+                    text = launchError,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -568,7 +609,7 @@ private fun BedrockCard(
                 Text(if (isChecking) "Checking…" else "Check again")
             }
             Text(
-                text = "Reads only the package ID and version metadata. It does not access Minecraft's private data, verify ownership, or launch the game.",
+                text = "Reads only the package ID and version metadata. It does not access Minecraft's private data or verify ownership. Opening the game happens only after you tap Open Minecraft.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -4,7 +4,7 @@
 
 ## Installed Bedrock package detection
 
-The Android app checks only the official Minecraft Bedrock package ID `com.mojang.minecraftpe`. The application manifest declares that one package inside `<queries>`, as required for targeted package visibility on Android 11+; it does not request `QUERY_ALL_PACKAGES`. The detector reports package name, version name and version code. A matching package ID does not establish publisher identity, Google Play purchase entitlement, install provenance, integrity or safety. It does not read the game's private files or launch the app. Preview and alternate package IDs are not currently detected.
+The Android app checks only the official Minecraft Bedrock package ID `com.mojang.minecraftpe`. The application manifest declares that one package inside `<queries>`, as required for targeted package visibility on Android 11+; it does not request `QUERY_ALL_PACKAGES`. The detector reports package name, version name and version code. A matching package ID does not establish publisher identity, Google Play purchase entitlement, install provenance, integrity or safety. It does not read the game's private files or launch the app automatically. When the detected package exposes a front-door activity, the UI offers an explicit **Open Minecraft** action using `PackageManager.getLaunchIntentForPackage`; the activity starts only after the user taps that button. If Android returns no launch intent or blocks the start, Nexora shows an error rather than guessing an activity component. Preview and alternate package IDs are not currently detected.
 
 ## Scope
 
@@ -62,4 +62,5 @@ The set preflight checks:
 - [Intent](https://developer.android.com/reference/android/content/Intent#EXTRA_ALLOW_MULTIPLE): multi-document selection through `EXTRA_ALLOW_MULTIPLE` and `ClipData`.
 - [PackageManager](https://developer.android.com/reference/android/content/pm/PackageManager#getPackageArchiveInfo(java.lang.String,int)): parsing metadata from a selected APK archive.
 - [Android package visibility](https://developer.android.com/training/package-visibility/declaring): targeted `<queries>` declarations for packages that the app needs to inspect.
+- [PackageManager.getLaunchIntentForPackage](https://developer.android.com/reference/android/content/pm/PackageManager#getLaunchIntentForPackage(java.lang.String)): resolves a package's front-door activity and returns `null` when no launchable activity is available.
 - [Minecraft on Google Play](https://play.google.com/store/apps/details?id=com.mojang.minecraftpe): current Android package identifier used by the initial Bedrock detector.

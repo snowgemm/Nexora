@@ -123,7 +123,7 @@ This is a consistency preflight, not an installability or safety verdict. It doe
 
 ### Android Bedrock installation detection
 
-Nexora queries only the known Minecraft Bedrock Android package ID, `com.mojang.minecraftpe`, through a narrow manifest `<queries>` declaration. It reports the installed package's version name and version code when visible. The detector does not enumerate installed applications, request `QUERY_ALL_PACKAGES`, access Minecraft's private app data, or launch the game. A matching package ID is not proof of publisher identity, purchase entitlement, provenance or safety. Preview builds and alternate package IDs are not included in this initial detector.
+Nexora queries only the known Minecraft Bedrock Android package ID, `com.mojang.minecraftpe`, through a narrow manifest `<queries>` declaration. It reports the installed package's version name and version code when visible. The detector does not enumerate installed applications, request `QUERY_ALL_PACKAGES`, access Minecraft's private app data, or launch the game automatically. A user-triggered **Open Minecraft** button uses Android's package launch intent only after the package is detected. A matching package ID is not proof of publisher identity, purchase entitlement, provenance or safety. Preview builds and alternate package IDs are not included in this initial detector. Android may return no launch intent for a package without a front-door activity; Nexora reports that case instead of guessing an activity component.
 
 ### Android backup operations
 
