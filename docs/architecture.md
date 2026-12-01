@@ -117,13 +117,21 @@ Authentication must use supported Microsoft/Minecraft flows. Do not ask users to
 
 Owns Bedrock-specific concerns:
 
-- installed package discovery;
-- package metadata and compatibility reports;
-- worlds and pack metadata;
-- import/export and backup;
-- platform-specific hand-off to an installed game.
+- installed/source package discovery and compatibility reports;
+- version and instance metadata;
+- worlds and pack management;
+- import/export, backup and migration;
+- the platform-specific game runtime or launch hand-off.
 
 Bedrock Windows and Android are separate adapters. Do not assume that an Android APK, a Windows package, and their content directories are interchangeable.
+
+#### Android runtime host (planned)
+
+The current Android implementation detects the official package and offers an external launch-intent hand-off. This remains a fallback, not the target architecture for the world-library experience.
+
+The planned Android provider will host a versioned Bedrock runtime inside a Nexora-owned GameActivity-compatible Activity. It will snapshot the installed, licensed source APK/split set into Nexora-private storage, prepare native libraries and game assets, expose the required version-specific Java/JNI facade, and route the game-data path to a Nexora-owned instance root. Each instance will have isolated worlds, packs, settings and cache by default. The game will no longer need to run as the separately installed Minecraft Activity.
+
+This is a substantial runtime integration, not a getLaunchIntentForPackage change. It is not implemented yet. See [Android Bedrock In-Process Runtime](android-bedrock-runtime.md) for the design, source-reuse boundaries, device matrix and acceptance gates. The standalone Google Play app remains installed as the legitimate game source; Android sandbox restrictions mean its old private worlds still require a user-mediated export/import.
 
 The provider must distinguish at least these states:
 
@@ -158,17 +166,17 @@ Kotlin owns Android PackageManager/PackageInstaller, SigningInfo, SAF, permissio
 
 LF Launcher and LeviLauncher are architectural references. Their source code, assets, and third-party dependencies are not included in Nexora. License details and evidence are recorded in [Phase 1 findings](research/phase-1-findings.md).
 
-## 6. Android external package workflow
+## 6. Android package and runtime workflows
 
-The first iteration accepts a user-selected standalone APK for **inspection**, not automatic installation:
+Package inspection, Android system installation, and in-app runtime import are three different operations:
 
-1. The user selects a local package through Android's document picker.
-2. Nexora inspects package metadata without executing the package.
-3. Nexora reports package name, version, SDK requirements, ABI/native library information, and signing certificate information where available.
-4. Nexora clearly distinguishes parsed metadata from verified authenticity, safety, or license ownership.
-5. Package installation is a separate, later workflow using Android's supported installer APIs and explicit user confirmation.
+1. **Inspection:** the user selects an APK/split set; Nexora parses metadata without executing it and reports what is and is not verified.
+2. **System update:** the existing implementation can hand a preflighted, same-signer Minecraft Bedrock update to Android PackageInstaller. Android retains signature enforcement and user confirmation.
+3. **In-app runtime import (planned):** Nexora snapshots the official installed base/split APKs into its own private source store and launches the selected version inside a Nexora-owned runtime Activity. The imported version is not installed as another Android application package.
 
-Split APK sets may be added after format and consistency rules are tested. XAPK needs a separate parser and compatibility review. Legacy OBB access is deferred until storage compatibility is proven.
+Do not treat a successful PackageInstaller hand-off as proof that in-app runtime hosting exists. Do not distribute Minecraft game APKs, native libraries or assets. The runtime import must keep the official source/entitlement policy intact and use the platform package metadata only as one part of a tested trust decision.
+
+XAPK needs a separate parser and compatibility review. Legacy OBB access is deferred until storage compatibility is proven.
 
 ## 7. File safety requirements
 

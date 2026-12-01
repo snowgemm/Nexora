@@ -38,6 +38,8 @@ The set preflight checks:
 - Android API 36+ platform verification is not a malware scan. Older Android versions show metadata only.
 - ## Android PackageInstaller hand-off
 
+This is a system-package update path for an existing official Minecraft installation. It is not the future in-app runtime import path. An in-app instance must keep its APK source snapshot and mutable game-data directory under Nexora storage and must not install a second Android package.
+
 After preflight succeeds, Nexora requires the package ID to be exactly `com.mojang.minecraftpe`; other APKs remain inspection-only. It then streams the exact private staged files into one `PackageInstaller.Session` in full-install mode. The base APK is written first; additional feature/configuration APKs receive generated session entry names, so untrusted manifest split names are never treated as filesystem paths. The session is associated with the single package name and aggregate byte size already checked by preflight. Nexora rechecks staged file lengths while copying and abandons an uncommitted session on cancellation or failure.
 
 On Android 8.0 and later, Nexora checks `PackageManager.canRequestPackageInstalls()`. When the source is not approved, the UI offers the app-specific `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` page. This permission is optional and can be revoked. The installer session is committed with an explicit mutable status callback on Android 12+ so PackageInstaller can deliver its confirmation intent and final status. The callback launches Android's own confirmation UI for `STATUS_PENDING_USER_ACTION`; final success, cancellation and failure are returned to Nexora's UI.

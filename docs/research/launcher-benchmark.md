@@ -31,12 +31,14 @@
 
 ### P0 — Android foundation and Bedrock usability
 
+The next major Bedrock milestone is an in-process runtime host, not more external-app intents. Use LeviLauncher as the main runtime reference, MB Loader for profile/world-management UX, and keep Cinnabar/Starling as separate-client research. The runtime design and acceptance gates are documented in [android-bedrock-runtime.md](../android-bedrock-runtime.md).
+
 1. Keep Home / Library / Tools / Settings navigation. Add first-run onboarding for game detection, SAF limitations, world-folder access and first backup.
 2. Add search, sorting, grid/list view and metadata caching to the world library.
 3. Extend content management to resource packs and behavior packs only after validating formats, paths and SAF provider behavior.
 4. Design a RenderDragon Shader Compatibility Manager as a separate capability: identify Minecraft build and renderer path, expose only verified compatible modes, manage shader resource packs/global activation, preserve original game files and provide rollback. Do not assume shader packs work on vanilla Bedrock just because they import successfully; show compatibility and performance status per game build.
 4. Design a RenderDragon Shader Compatibility Manager as a separate capability: identify Minecraft build and renderer path, expose only verified compatible modes, manage shader resource packs/global activation, preserve original game files and provide rollback. Do not assume shader packs work on vanilla Bedrock just because they import successfully; show compatibility and performance status per game build.
-5. Define explicit Bedrock profiles. Never claim separate data roots if Android package sandboxing cannot provide them.
+5. Adopt an in-process Android Bedrock runtime as the target architecture: host the official APK runtime in Nexora's own Activity and route mutable game data into app-owned, per-instance directories. This is distinct from attempting to read the standalone Minecraft app's private data directory, which remains sandboxed. See [Android Bedrock In-Process Runtime](../android-bedrock-runtime.md).
 6. Research a native Bedrock mod system inspired by LeviLauncher/LeviLamina: define a signed/verified mod manifest, ABI and Minecraft-version compatibility checks, explicit user consent, isolated per-instance mod directories, dependency ordering, disable/rollback and crash-safe startup. Do not load arbitrary `.so` files without a clear trust and compatibility model.
 7. Track a future Java-shader-on-Bedrock research spike: first build a pack compatibility analyser and format inventory; only implement rendering when Nexora has its own compatible Bedrock renderer. Do not promise Java shader support for the official Minecraft app through a launcher-only integration.
 8. Add safe world backup history, restore preview, screenshot browsing and optional map/NBT tools.

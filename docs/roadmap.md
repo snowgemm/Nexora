@@ -134,6 +134,12 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add accessible world-library search/sort.
 - [x] Add a dismissible first-run setup guide for Bedrock detection, worlds-folder SAF access and first backup setup; allow reopening it from Settings.
 - [ ] Validate first-run SAF picker flows and persisted-grant recovery on Android devices.
+- [x] Research LeviLauncher Android's in-process APK runtime, MB Loader's profiles/world manager, Magic Loader's shader layer, Cinnabar's independent Bedrock client, and Starling's Java Edition Rust client; record the runtime decision in [android-bedrock-runtime.md](android-bedrock-runtime.md).
+- [ ] Build a harmless placeholder-game E2E harness for a Nexora-owned GameActivity host, input/lifecycle handling, and per-instance path routing.
+- [ ] Snapshot the official installed Minecraft base/split APKs into an app-private, hash-verified source store without installing another Android package.
+- [ ] Implement a versioned Bedrock Java/JNI facade and native dependency loader for one supported ARM64 game version; preserve official-source and entitlement checks.
+- [ ] Route the hosted runtime's game-data APIs to per-instance Nexora storage and connect the World/Pack/Backup managers directly to those roots.
+- [ ] Validate a licensed Minecraft build on a physical ARM64 Android device, including start, render, input, pause/resume, clean shutdown, world create/reopen/export and instance isolation.
 - [x] Explain the Android 11+ SAF restriction for `Android/data` and `Android/obb` directly in the Bedrock worlds UI.
 - [x] Document storage-provider boundaries for SAF, optional shared-storage access, and Shizuku.
 - [ ] Evaluate optional Shizuku only for legitimate device-level operations that do not access another application's protected app-specific data; not part of the Storage provider design.
