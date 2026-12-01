@@ -8,7 +8,7 @@
 
 **Zalith Launcher 2** is a strong UI and Java workflow reference: Android Compose + Material 3, based on PojavLauncher, with a substantial dependency inventory. Its GPL-3.0 license is not compatible with simply copying implementation into Nexora while Nexora remains MIT. Reimplement ideas or make a deliberate licensing decision first.
 
-**MB Loader** is a strong Bedrock feature reference: profiles, world/screenshot viewers, options editing, overlays, import/export, backup/restore and render-related options. The current Play Store app's source is not public. An older public fork, Mrwang2408/MB-Loader, descends from bambosan/MaterialBinLoader-Apk and declares GPL-3.0; it is not verified as the source of the current Play Store app. GPL-3.0 code must not be copied into the current MIT Nexora codebase without a deliberate relicensing decision.
+**MB Loader** is a strong Bedrock feature reference: it creates a separate game instance with RenderDragon shader support and offers multiple launch paths (MBL2, Draco and Fuse), add-on import, ForceCloseOreUI, Vibrant Visuals compatibility options, world/screenshot viewers, options editing, overlays, import/export and backup/restore. Its shader support is not merely a shader-pack installer: the launcher supplies a compatible patched/runtime path so supported RenderDragon shader resource packs can be used. Compatibility is coupled to exact Minecraft/loader versions; shader packs still need to be imported and activated as global resources. Google Play also lists DynamicShadows, CustomBuffers and DOFBlur enhancements in a later listing. The current Play Store source is not public; an older GPL-3.0 fork is not verified as the current implementation. The current Play Store app's source is not public. An older public fork, Mrwang2408/MB-Loader, descends from bambosan/MaterialBinLoader-Apk and declares GPL-3.0; it is not verified as the source of the current Play Store app. GPL-3.0 code must not be copied into the current MIT Nexora codebase without a deliberate relicensing decision.
 
 **Cinnabar** is a distinct Rust/Go Bedrock client, not a launcher wrapper. Crucially, it has an experimental Java Edition shader-pack path: it discovers OptiFine/Iris-style packs, parses options/properties, preprocesses and rewrites compatibility GLSL, validates translated modules with Naga, then builds renderer pipelines through wgpu. It also maps Bedrock block/item/entity/biome identities to Java identities so shader uniforms and material lookups can work. This is not a plugin that injects Java shaders into the official Minecraft Bedrock app; Cinnabar owns its own Bedrock renderer. Shader support remains experimental with documented unsupported stages/features and hardware constraints. Android is documented as experimental and targets arm64-v8a with Vulkan. Its source is PolyForm Noncommercial 1.0.0; do not copy or bundle it into Nexora without additional permission and a license review.
 
@@ -20,7 +20,7 @@
 
 | Project | Useful product / engineering patterns | Reuse decision |
 | --- | --- | --- |
-| MB Loader | Bedrock profiles, worlds and screenshots, options editor, import/export, backup, overlays | Current app source unavailable; older GPL-3.0 fork is not a verified current source; concepts only |
+| MB Loader | RenderDragon shader runtime/patch paths (MBL2, Draco, Fuse), add-on import, profiles, worlds/screenshots, options editor, backup and overlays | Current app source unavailable; older GPL-3.0 fork is not a verified current source; concepts only |
 | Cinnabar | Rust/Go Bedrock client; experimental OptiFine/Iris Java shader-pack translation via GLSL preprocessing, Naga validation, wgpu pipelines and Java↔Bedrock identity mappings; Vulkan renderer | PolyForm Noncommercial; concepts may inform a clean-room design, no source reuse without permission |
 | LeviLauncher Android | APK/version isolation, native-mod boundary, pack/world manager, accounts and package management | Apache-2.0; candidate for audited module reuse with notices |
 | Zalith Launcher 2 | Compose navigation, onboarding, Java runtime/renderer controls, mod/resource browser, file manager | GPL-3.0; no direct copy into current MIT codebase |
@@ -34,12 +34,13 @@
 1. Keep Home / Library / Tools / Settings navigation. Add first-run onboarding for game detection, SAF limitations, world-folder access and first backup.
 2. Add search, sorting, grid/list view and metadata caching to the world library.
 3. Extend content management to resource packs and behavior packs only after validating formats, paths and SAF provider behavior.
-4. Define explicit Bedrock profiles. Never claim separate data roots if Android package sandboxing cannot provide them.
-5. Research a native Bedrock mod system inspired by LeviLauncher/LeviLamina: define a signed/verified mod manifest, ABI and Minecraft-version compatibility checks, explicit user consent, isolated per-instance mod directories, dependency ordering, disable/rollback and crash-safe startup. Do not load arbitrary `.so` files without a clear trust and compatibility model.
-6. Track a future Java-shader-on-Bedrock research spike: first build a pack compatibility analyser and format inventory; only implement rendering when Nexora has its own compatible Bedrock renderer. Do not promise Java shader support for the official Minecraft app through a launcher-only integration.
-7. Add safe world backup history, restore preview, screenshot browsing and optional map/NBT tools.
-8. Add offline crash-report export with bounded logs and explicit user action. No automatic upload.
-9. Add process-death recovery for long operations and instrumented SAF tests with a controllable DocumentsProvider.
+4. Design a RenderDragon Shader Compatibility Manager as a separate capability: identify Minecraft build and renderer path, expose only verified compatible modes, manage shader resource packs/global activation, preserve original game files and provide rollback. Do not assume shader packs work on vanilla Bedrock just because they import successfully; show compatibility and performance status per game build.
+5. Define explicit Bedrock profiles. Never claim separate data roots if Android package sandboxing cannot provide them.
+6. Research a native Bedrock mod system inspired by LeviLauncher/LeviLamina: define a signed/verified mod manifest, ABI and Minecraft-version compatibility checks, explicit user consent, isolated per-instance mod directories, dependency ordering, disable/rollback and crash-safe startup. Do not load arbitrary `.so` files without a clear trust and compatibility model.
+7. Track a future Java-shader-on-Bedrock research spike: first build a pack compatibility analyser and format inventory; only implement rendering when Nexora has its own compatible Bedrock renderer. Do not promise Java shader support for the official Minecraft app through a launcher-only integration.
+8. Add safe world backup history, restore preview, screenshot browsing and optional map/NBT tools.
+9. Add offline crash-report export with bounded logs and explicit user action. No automatic upload.
+10. Add process-death recovery for long operations and instrumented SAF tests with a controllable DocumentsProvider.
 
 ### P1 — Java Edition after Bedrock Android is stable
 
