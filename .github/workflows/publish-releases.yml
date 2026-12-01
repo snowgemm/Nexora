@@ -169,7 +169,7 @@ jobs:
               > "$OUT/CHANGES.md"
           else
             gh api "repos/$GITHUB_REPOSITORY/commits?sha=$TARGET_SHA&per_page=30" \
-              --jq '.[] | "- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")' \
+              --jq '.[] | "- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")"' \
               > "$OUT/CHANGES.md"
           fi
           {
