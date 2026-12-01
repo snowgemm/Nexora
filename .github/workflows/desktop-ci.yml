@@ -201,8 +201,8 @@ jobs:
         working-directory: apps/desktop/src-tauri
         shell: pwsh
         env:
-          WINDOWS_SIGNING_CERT_BASE64: \${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
-          WINDOWS_SIGNING_CERT_PASSWORD: \${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+          WINDOWS_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+          WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
           if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_BASE64) -or
@@ -224,11 +224,12 @@ jobs:
           Export-Certificate -Cert $Certificate -FilePath $CerPath -Force | Out-Null
           Import-Certificate -FilePath $CerPath -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
 
-          $SignTool = Get-ChildItem "\${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+          $SignTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
             Sort-Object FullName -Descending | Select-Object -First 1
           if ($null -eq $SignTool) { throw "Windows SDK signtool.exe was not found." }
 
-          $Installers = Get-ChildItem "dist/Nexora" -Recurse -File -Filter "*.exe"
+          $DistRoot = Join-Path $env:GITHUB_WORKSPACE "dist/Nexora"
+          $Installers = Get-ChildItem $DistRoot -Recurse -File -Filter "*.exe"
           if (-not $Installers) { throw "No Windows installer was found to sign." }
           foreach ($Installer in $Installers) {
             & $SignTool.FullName sign /f $PfxPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $Installer.FullName
@@ -243,11 +244,11 @@ jobs:
         if: runner.os == 'Linux' && github.event_name != 'pull_request'
         shell: bash
         env:
-          LINUX_GPG_PRIVATE_KEY: \${{ secrets.LINUX_GPG_PRIVATE_KEY }}
-          LINUX_GPG_PASSPHRASE: \${{ secrets.LINUX_GPG_PASSPHRASE }}
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
         run: |
           set -euo pipefail
-          if [[ -z "\${LINUX_GPG_PRIVATE_KEY:-}" || -z "\${LINUX_GPG_PASSPHRASE:-}" ]]; then
+          if [[ -z "${LINUX_GPG_PRIVATE_KEY:-}" || -z "${LINUX_GPG_PASSPHRASE:-}" ]]; then
             echo "::error::Linux GPG signing secrets are missing."
             exit 1
           fi
@@ -260,12 +261,12 @@ jobs:
           gpg --armor --export "$FINGERPRINT" > "$GITHUB_WORKSPACE/dist/Nexora/Nexora-Linux-Signing-Public-Key.asc"
 
           mapfile -d '' -t PACKAGES < <(find "$GITHUB_WORKSPACE/dist/Nexora/Beta/Linux" "$GITHUB_WORKSPACE/dist/Nexora/Stable/Linux" -type f \( -name '*.deb' -o -name '*.AppImage' \) -print0)
-          if [[ "\${#PACKAGES[@]}" -ne 4 ]]; then
-            echo "::error::Expected four Linux packages (Beta/Stable × x64/ARM64); found \${#PACKAGES[@]}."
+          if [[ "${#PACKAGES[@]}" -ne 4 ]]; then
+            echo "::error::Expected four Linux packages (Beta/Stable × x64/ARM64); found ${#PACKAGES[@]}."
             exit 1
           fi
 
-          for PACKAGE in "\${PACKAGES[@]}"; do
+          for PACKAGE in "${PACKAGES[@]}"; do
             gpg --batch --yes --pinentry-mode loopback --passphrase "$LINUX_GPG_PASSPHRASE" \
               --local-user "$FINGERPRINT" --armor --detach-sign "$PACKAGE"
             gpg --verify "$PACKAGE.asc" "$PACKAGE"
@@ -292,6 +293,24 @@ jobs:
             dist/Nexora/BUILD-INFO-${{ matrix.os_name }}-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload Windows signing certificate
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-windows-signing-certificate-${{ matrix.arch }}-${{ github.sha }}
+          path: dist/Nexora/Nexora-Windows-Signing-Certificate.cer
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload Linux signing public key
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-linux-signing-public-key-${{ matrix.arch }}-${{ github.sha }}
+          path: dist/Nexora/Nexora-Linux-Signing-Public-Key.asc
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Upload Stable desktop packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
