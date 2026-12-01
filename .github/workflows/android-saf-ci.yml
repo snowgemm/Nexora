@@ -40,11 +40,6 @@ jobs:
     timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: 1.100.1
-      NEXORA_KEYSTORE_BASE64: ${{ secrets.NEXORA_KEYSTORE_BASE64 }}
-      NEXORA_KEYSTORE_PASSWORD: ${{ secrets.NEXORA_KEYSTORE_PASSWORD }}
-      NEXORA_KEY_ALIAS: ${{ secrets.NEXORA_KEY_ALIAS }}
-      NEXORA_KEY_PASSWORD: ${{ secrets.NEXORA_KEY_PASSWORD }}
-      NEXORA_KEYSTORE_TYPE: ${{ vars.NEXORA_KEYSTORE_TYPE || 'JKS' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,7 +66,14 @@ jobs:
           echo "ANDROID_NDK_ROOT=$NDK_HOME" >> "$GITHUB_ENV"
 
       - name: Prepare Android release signing
+        if: github.event_name != 'pull_request'
         shell: bash
+        env:
+          NEXORA_KEYSTORE_BASE64: ${{ secrets.NEXORA_KEYSTORE_BASE64 }}
+          NEXORA_KEYSTORE_PASSWORD: ${{ secrets.NEXORA_KEYSTORE_PASSWORD }}
+          NEXORA_KEY_ALIAS: ${{ secrets.NEXORA_KEY_ALIAS }}
+          NEXORA_KEY_PASSWORD: ${{ secrets.NEXORA_KEY_PASSWORD }}
+          NEXORA_KEYSTORE_TYPE: ${{ vars.NEXORA_KEYSTORE_TYPE || 'JKS' }}
         run: |
           set -euo pipefail
           credentials=(NEXORA_KEYSTORE_BASE64 NEXORA_KEYSTORE_PASSWORD NEXORA_KEY_ALIAS NEXORA_KEY_PASSWORD)
@@ -113,7 +115,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - name: Test, lint and assemble Nightly and Stable APKs
+      - name: Test and lint Android variants
         working-directory: apps/android
         run: |
           VERSION_NAME="0.1.0"
@@ -128,6 +130,31 @@ jobs:
             :saf:lintRelease \
             :app:lintNightlyRelease \
             :app:lintStableRelease \
+            -PnexoraVersionCode="$GITHUB_RUN_NUMBER" \
+            -PnexoraVersionName="$VERSION_NAME" \
+            -PnexoraBuildNumber="$GITHUB_RUN_NUMBER" \
+            --no-daemon --stacktrace
+
+      - name: Assemble unsigned debug APKs for pull requests
+        if: github.event_name == 'pull_request'
+        working-directory: apps/android
+        run: |
+          ./gradlew \
+            :app:assembleNightlyDebug \
+            :app:assembleStableDebug \
+            -PnexoraVersionCode="$GITHUB_RUN_NUMBER" \
+            -PnexoraBuildNumber="$GITHUB_RUN_NUMBER" \
+            --no-daemon --stacktrace
+
+      - name: Assemble signed Nightly and Stable release APKs
+        if: github.event_name != 'pull_request'
+        working-directory: apps/android
+        run: |
+          VERSION_NAME="0.1.0"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?)$ ]]; then
+            VERSION_NAME="${BASH_REMATCH[1]}"
+          fi
+          ./gradlew \
             :app:assembleNightlyRelease \
             :app:assembleStableRelease \
             -PnexoraVersionCode="$GITHUB_RUN_NUMBER" \
@@ -141,6 +168,7 @@ jobs:
           find apps/android -type f -path "*/lint-results-*.txt" -print -exec cat {} +
 
       - name: Verify four signed channel and ABI APKs
+        if: github.event_name != 'pull_request'
         working-directory: apps/android
         shell: bash
         run: |
@@ -294,6 +322,7 @@ jobs:
           done
 
       - name: Upload Nightly ARM64 APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-nightly-arm64-v8a-${{ github.sha }}
@@ -302,6 +331,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Nightly x86_64 APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-nightly-x86_64-${{ github.sha }}
@@ -310,6 +340,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Stable ARM64 APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-stable-arm64-v8a-${{ github.sha }}
@@ -318,6 +349,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Stable x86_64 APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-stable-x86_64-${{ github.sha }}
@@ -326,6 +358,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Nightly update manifest
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-nightly-update-manifest-${{ github.sha }}
@@ -334,6 +367,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Stable update manifest
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-stable-update-manifest-${{ github.sha }}
@@ -342,6 +376,7 @@ jobs:
           retention-days: 14
 
       - name: Upload APK checksums
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-android-sha256-${{ github.sha }}
