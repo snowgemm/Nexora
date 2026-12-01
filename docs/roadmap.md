@@ -133,7 +133,9 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add accessible world-library search/sort.
 - [ ] Build first-run onboarding for game detection, SAF access and first backup.
 - [x] Explain the Android 11+ SAF restriction for `Android/data` and `Android/obb` directly in the Bedrock worlds UI.
-- [x] Document storage-provider boundaries for SAF, optional shared-storage access, and Shizuku research; no unsupported provider is presented as implemented.
+- [x] Document storage-provider boundaries for SAF, optional shared-storage access, and Shizuku.
+- [x] Add an optional Shizuku UserService/AIDL read-only probe for two fixed Bedrock worlds-folder locations; it reports observed list access without modifying files.
+- [ ] Validate Shizuku shell/root access on physical Android 11–16 devices and multiple OEMs before adding import, export, backup, or write operations.
 - [ ] Add a clear storage-access explanation and settings status. Keep SAF as the default; evaluate optional `MANAGE_EXTERNAL_STORAGE` only if broad file-management is essential, policy-eligible and technically justified. Never make it mandatory or imply it unlocks `Android/data` or another app's private data.
 - [ ] Add a DocumentsProvider test harness and physical-device SAF validation.
 - [ ] Add optional offline diagnostics and crash-report export.
