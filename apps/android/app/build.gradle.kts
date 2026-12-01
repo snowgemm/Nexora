@@ -119,6 +119,9 @@ dependencies {
 }
 
 
+import java.util.zip.ZipInputStream
+
+
 tasks.register("inspectReleaseCoroutineAgentOrigins") {
     doLast {
         val targetPrefix = "kotlinx/coroutines/debug/"
@@ -130,15 +133,18 @@ tasks.register("inspectReleaseCoroutineAgentOrigins") {
             "com/sun/jna/Native.class"
         )
 
-        fun scanJar(jarFile: File, owner: String, matches: MutableList<String>) {
-            if (!jarFile.isFile) return
-            ZipFile(jarFile).use { zip ->
-                val entries = zip.entries()
-                while (entries.hasMoreElements()) {
-                    val entry = entries.nextElement()
-                    if (entry.isDirectory) continue
-                    if (entry.name in targetClasses || entry.name.startsWith(targetPrefix)) {
-                        matches += "\${owner} -> \${entry.name}"
+        fun scanJarStream(
+            input: java.io.InputStream,
+            owner: String,
+            matches: MutableList<String>
+        ) {
+            ZipInputStream(input).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (!entry.isDirectory &&
+                        (entry.name in targetClasses || entry.name.startsWith(targetPrefix))
+                    ) {
+                        matches += owner + " -> " + entry.name
                     }
                 }
             }
@@ -156,23 +162,22 @@ tasks.register("inspectReleaseCoroutineAgentOrigins") {
                 val file = artifact.file
                 val owner = artifact.id.componentIdentifier.displayName
                 when (file.extension.lowercase()) {
-                    "jar" -> scanJar(file, owner, matches)
+                    "jar" -> file.inputStream().use { scanJarStream(it, owner, matches) }
                     "aar" -> {
                         ZipFile(file).use { aar ->
                             val entries = aar.entries()
-                            var nestedIndex = 0
                             while (entries.hasMoreElements()) {
                                 val entry = entries.nextElement()
                                 val isLibraryJar = entry.name == "classes.jar" ||
                                     (entry.name.startsWith("libs/") && entry.name.endsWith(".jar"))
                                 if (!entry.isDirectory && isLibraryJar) {
-                                    val nestedJar = temporaryDir.resolve(
-                                        "runtime-\${configurationName}-\${nestedIndex++}.jar"
-                                    )
-                                    aar.getInputStream(entry).use { input ->
-                                        nestedJar.outputStream().use(input::copyTo)
+                                    aar.getInputStream(entry).use { nested ->
+                                        scanJarStream(
+                                            nested,
+                                            owner + "!/" + entry.name,
+                                            matches
+                                        )
                                     }
-                                    scanJar(nestedJar, "\${owner}!/\${entry.name}", matches)
                                 }
                             }
                         }
@@ -180,16 +185,18 @@ tasks.register("inspectReleaseCoroutineAgentOrigins") {
                 }
             }
 
-            logger.lifecycle("Coroutine-agent bytecode audit: \${configurationName}")
+            logger.lifecycle("Coroutine-agent bytecode audit: " + configurationName)
             if (matches.isEmpty()) {
                 logger.lifecycle("No coroutine debug-agent classes found in resolved runtime JAR/AAR archives.")
             } else {
-                matches.distinct().sorted().forEach { logger.lifecycle("FOUND \${it}") }
+                matches.distinct().sorted().forEach { logger.lifecycle("FOUND " + it) }
             }
             artifacts.filter {
                 it.id.componentIdentifier.displayName.contains("coroutines", ignoreCase = true)
             }.forEach {
-                logger.lifecycle("COROUTINE DEPENDENCY \${it.id.componentIdentifier.displayName}")
+                logger.lifecycle(
+                    "COROUTINE DEPENDENCY " + it.id.componentIdentifier.displayName
+                )
             }
         }
     }
