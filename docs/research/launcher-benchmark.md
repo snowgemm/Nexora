@@ -4,7 +4,7 @@
 
 ## Executive summary
 
-**LeviLauncher-Android** is the strongest near-term reference for Bedrock Android. Its repository declares Apache-2.0 and documents in-launcher APK imports, isolated game versions, native mods, account switching, and resource/world tools. Its code is eligible for careful reuse with required notices, but each module and dependency must be audited before copying.
+**LeviLauncher-Android** is the strongest near-term reference for Bedrock Android. Its repository declares Apache-2.0 and documents in-launcher APK imports, isolated game versions, native mods, account switching, and resource/world tools. Its code is eligible for careful reuse with required notices, but each module and dependency must be audited before copying. It also supports native Android mods loaded as `.so` libraries (not just Bedrock behavior/resource packs); its official docs link to LeviLamina's Android native-mod development guide. This is a separate integration surface with ABI, game-version, native dependency and crash-risk constraints.
 
 **Zalith Launcher 2** is a strong UI and Java workflow reference: Android Compose + Material 3, based on PojavLauncher, with a substantial dependency inventory. Its GPL-3.0 license is not compatible with simply copying implementation into Nexora while Nexora remains MIT. Reimplement ideas or make a deliberate licensing decision first.
 
@@ -35,10 +35,11 @@
 2. Add search, sorting, grid/list view and metadata caching to the world library.
 3. Extend content management to resource packs and behavior packs only after validating formats, paths and SAF provider behavior.
 4. Define explicit Bedrock profiles. Never claim separate data roots if Android package sandboxing cannot provide them.
-5. Track a future Java-shader-on-Bedrock research spike: first build a pack compatibility analyser and format inventory; only implement rendering when Nexora has its own compatible Bedrock renderer. Do not promise Java shader support for the official Minecraft app through a launcher-only integration.
-6. Add safe world backup history, restore preview, screenshot browsing and optional map/NBT tools.
-7. Add offline crash-report export with bounded logs and explicit user action. No automatic upload.
-8. Add process-death recovery for long operations and instrumented SAF tests with a controllable DocumentsProvider.
+5. Research a native Bedrock mod system inspired by LeviLauncher/LeviLamina: define a signed/verified mod manifest, ABI and Minecraft-version compatibility checks, explicit user consent, isolated per-instance mod directories, dependency ordering, disable/rollback and crash-safe startup. Do not load arbitrary `.so` files without a clear trust and compatibility model.
+6. Track a future Java-shader-on-Bedrock research spike: first build a pack compatibility analyser and format inventory; only implement rendering when Nexora has its own compatible Bedrock renderer. Do not promise Java shader support for the official Minecraft app through a launcher-only integration.
+7. Add safe world backup history, restore preview, screenshot browsing and optional map/NBT tools.
+8. Add offline crash-report export with bounded logs and explicit user action. No automatic upload.
+9. Add process-death recovery for long operations and instrumented SAF tests with a controllable DocumentsProvider.
 
 ### P1 — Java Edition after Bedrock Android is stable
 
