@@ -83,6 +83,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add metadata-only discovery for user-selected Bedrock world folders; it identifies level.dat + db/ and reads optional levelname.txt with a 4 KiB bound.
 - [x] Import/export Bedrock worlds as validated .mcworld archives through SAF; supported pack formats remain open.
 - [x] Add case-insensitive Bedrock world search and A–Z / Z–A sorting with unit tests.
+- [ ] Design native Bedrock mod support (LeviLamina-style `.so` modules): ABI/game-version/dependency validation, explicit trust and consent, per-instance isolation, safe disable/rollback, and crash diagnostics. Keep behavior/resource packs as a separate content type.
 - [x] Implement provider-backed restore into a new SAF child folder with preflight validation and best-effort rollback for partial failures; external provider validation remains open.
 
 **Exit criteria:** tested on supported Android versions and devices; package installation remains OS-controlled.
