@@ -32,9 +32,18 @@ Nexora is a planned cross-platform launcher and library manager for Minecraft Ja
 
 The Rust core should expose a small, stable API. Android-specific operations remain in Kotlin where Android framework APIs are required. Tauri is the desktop shell, not a requirement for the Android app.
 
+### Direct downloads
+
+After a successful Android or Desktop CI run on `main`, the release publisher attaches the original installers to two rolling GitHub Releases. Download the file for your platform directly; no Actions-artifact ZIP extraction is required:
+
+- [Nexora Beta](https://github.com/snowgemm/Nexora/releases/tag/beta) — prerelease builds.
+- [Nexora Stable](https://github.com/snowgemm/Nexora/releases/tag/stable) — stable channel.
+
+The releases contain individual `.apk`, `.exe`, `.deb` and `.AppImage` files when available, plus detached GPG signatures, public verification material and SHA-256/build metadata. GitHub Actions still stores intermediate artifacts internally; end users should use the Releases links above.
+
 ### Desktop build artifacts
 
-The Tauri 2 desktop app is connected to the shared Rust Core for local backup creation, archive verification, restore preview and restore into a new folder. It does not yet launch Minecraft or manage Java/Bedrock installations. Desktop CI produces separate Beta and Stable packages for Windows and Linux on native x64 and ARM64 runners: Windows NSIS setup EXEs, Linux DEB packages and portable AppImages. Each channel, OS and architecture is a separate artifact. Android CI creates four signed APKs: Beta and Stable for `arm64-v8a` and `x86_64`, each uploaded as a separate artifact with SHA-256 checksums. Stable keeps `com.snowgemm.nexora`; Beta uses `com.snowgemm.nexora.beta` so both channels can be installed side by side. See [docs/android-distribution.md](docs/android-distribution.md) and [docs/desktop-packaging.md](docs/desktop-packaging.md).
+The Tauri 2 desktop app is connected to the shared Rust Core for local backup creation, archive verification, restore preview and restore into a new folder. It does not yet launch Minecraft or manage Java/Bedrock installations. Desktop CI produces separate Beta and Stable packages for Windows and Linux on native x64 and ARM64 runners: Windows NSIS setup EXEs, Linux DEB packages and portable AppImages. Each channel, OS and architecture is built separately. Android CI creates four signed APKs: Beta and Stable for `arm64-v8a` and `x86_64`. The release publisher attaches original installers directly to the Beta and Stable GitHub Releases. Stable keeps `com.snowgemm.nexora`; Beta uses `com.snowgemm.nexora.beta` so both channels can be installed side by side. See [docs/android-distribution.md](docs/android-distribution.md) and [docs/desktop-packaging.md](docs/desktop-packaging.md).
 
 ## Edition support goals
 
@@ -123,7 +132,7 @@ Nexora-authored source code is licensed under MIT (see `LICENSE`). The Gradle Wr
 
 ## CI
 
-GitHub Actions validates Rust formatting, Clippy and tests on Ubuntu and Windows; Desktop CI packages the Tauri shell as a Windows NSIS setup EXE, Linux DEB and AppImage. Android CI builds JNI libraries for `arm64-v8a` and `x86_64`, tests the Beta and Stable debug variants, lints both release variants, and assembles signed Beta and Stable releases. ABI splitting produces four independently downloadable APKs (`Nexora-Beta-arm64-v8a.apk`, `Nexora-Beta-x86_64.apk`, `Nexora-Stable-arm64-v8a.apk`, and `Nexora-Stable-x86_64.apk`). CI verifies each APK's ABI, package ID, version channel, signature and shared signing-certificate fingerprint, then uploads each APK and SHA-256 checksums as separate seven-day artifacts. Both workflows run on pushes to `main`, pull requests targeting `main`, and manual dispatch. Third-party Actions are pinned to full commit SHAs.
+GitHub Actions validates Rust formatting, Clippy and tests on Ubuntu and Windows; Desktop CI packages the Tauri shell as a Windows NSIS setup EXE, Linux DEB and AppImage. Android CI builds JNI libraries for `arm64-v8a` and `x86_64`, tests the Beta and Stable debug variants, lints both release variants, and assembles signed Beta and Stable releases. ABI splitting produces four independently downloadable APKs (`Nexora-Beta-arm64-v8a.apk`, `Nexora-Beta-x86_64.apk`, `Nexora-Stable-arm64-v8a.apk`, and `Nexora-Stable-x86_64.apk`). CI verifies each APK's ABI, package ID, version channel, signature and shared signing-certificate fingerprint, then uploads each APK and SHA-256 checksums as separate seven-day intermediate artifacts. A separate publisher workflow copies the original files to the rolling Beta and Stable GitHub Releases so users can download APK/EXE/DEB/AppImage files directly without extracting an Actions ZIP. Both workflows run on pushes to `main`, pull requests targeting `main`, and manual dispatch. Third-party Actions are pinned to full commit SHAs.
 
 ## Android app build
 
