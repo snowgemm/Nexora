@@ -133,16 +133,46 @@ jobs:
           $BundleDir = "target/release/bundle/nsis"
           New-Item -ItemType Directory -Force -Path $NightlyDir,$StableDir | Out-Null
 
+          function Invoke-NexoraTauriBuild {
+            param(
+              [Parameter(Mandatory = $true)][string]$Config,
+              [Parameter(Mandatory = $true)][string]$Channel
+            )
+
+            for ($Attempt = 1; $Attempt -le 3; $Attempt++) {
+              $LogPath = Join-Path $env:RUNNER_TEMP "nexora-$Channel-build-$Attempt.log"
+              Remove-Item $LogPath -Force -ErrorAction SilentlyContinue
+              & tauri build --ci --bundles nsis --config $Config --verbose 2>&1 |
+                Tee-Object -FilePath $LogPath
+              $BuildExitCode = $LASTEXITCODE
+              if ($BuildExitCode -eq 0) {
+                Remove-Item $LogPath -Force -ErrorAction SilentlyContinue
+                return
+              }
+
+              $BuildLog = Get-Content -Raw -Path $LogPath
+              if ($BuildLog -match "hash mismatch of downloaded file" -and $Attempt -lt 3) {
+                Write-Warning "Tauri verified download checksum failed for $Channel (attempt $Attempt/3); retrying."
+                Remove-Item "$BundleDir/*.exe" -Force -ErrorAction SilentlyContinue
+                Remove-Item $LogPath -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds (10 * $Attempt)
+                continue
+              }
+
+              throw "$Channel Windows build failed with exit code $BuildExitCode. Log: $LogPath"
+            }
+
+            throw "$Channel Windows build failed after three checksum retries."
+          }
+
           Remove-Item "$BundleDir/*.exe" -Force -ErrorAction SilentlyContinue
-          tauri build --ci --bundles nsis --config tauri.nightly.ci.conf.json
-          if ($LASTEXITCODE -ne 0) { throw "Nightly Windows build failed." }
+          Invoke-NexoraTauriBuild -Config "tauri.nightly.ci.conf.json" -Channel "Nightly"
           $NightlyInstallers = @(Get-ChildItem $BundleDir -Filter "*.exe")
           if ($NightlyInstallers.Count -ne 1) { throw "Expected one Nightly installer; found $($NightlyInstallers.Count)." }
           Copy-Item $NightlyInstallers[0].FullName "$NightlyDir/Nexora-Nightly-Windows-${{ matrix.arch }}-Setup.exe"
 
           Remove-Item "$BundleDir/*.exe" -Force -ErrorAction SilentlyContinue
-          tauri build --ci --bundles nsis --config tauri.stable.ci.conf.json
-          if ($LASTEXITCODE -ne 0) { throw "Stable Windows build failed." }
+          Invoke-NexoraTauriBuild -Config "tauri.stable.ci.conf.json" -Channel "Stable"
           $StableInstallers = @(Get-ChildItem $BundleDir -Filter "*.exe")
           if ($StableInstallers.Count -ne 1) { throw "Expected one Stable installer; found $($StableInstallers.Count)." }
           Copy-Item $StableInstallers[0].FullName "$StableDir/Nexora-Stable-Windows-${{ matrix.arch }}-Setup.exe"
@@ -182,7 +212,7 @@ jobs:
             for attempt in 1 2 3; do
               rm -f target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage
               log_file="$(mktemp)"
-              if tauri build --ci --bundles deb,appimage --config "$config" 2>&1 | tee "$log_file"; then
+              if NO_STRIP=true tauri build --verbose --ci --bundles deb,appimage --config "$config" 2>&1 | tee "$log_file"; then
                 rm -f "$log_file"
                 break
               else
