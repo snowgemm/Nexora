@@ -86,6 +86,12 @@ android {
         }
 
         getByName("release") {
+            // AGP 9.3+ enables R8 code/resource optimization and optimized default rules.
+            optimization {
+                enable = true
+            }
+            proguardFiles("proguard-rules.pro")
+
             if (releaseSigningEnabled) {
                 signingConfig = signingConfigs.getByName("release")
             }
