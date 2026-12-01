@@ -294,7 +294,7 @@ jobs:
           done
 
       - name: Upload Nightly ARM64 APK
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexora-nightly-arm64-v8a-${{ github.sha }}
           path: dist/nexora/Nexora-Nightly-arm64-v8a.apk
@@ -302,7 +302,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Nightly x86_64 APK
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexora-nightly-x86_64-${{ github.sha }}
           path: dist/nexora/Nexora-Nightly-x86_64.apk
@@ -310,7 +310,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Stable ARM64 APK
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexora-stable-arm64-v8a-${{ github.sha }}
           path: dist/nexora/Nexora-Stable-arm64-v8a.apk
@@ -318,7 +318,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Stable x86_64 APK
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexora-stable-x86_64-${{ github.sha }}
           path: dist/nexora/Nexora-Stable-x86_64.apk
@@ -326,7 +326,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Nightly update manifest
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexora-nightly-update-manifest-${{ github.sha }}
           path: dist/nexora/Nexora-Nightly-Update.json
@@ -334,7 +334,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Stable update manifest
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexora-stable-update-manifest-${{ github.sha }}
           path: dist/nexora/Nexora-Stable-Update.json
@@ -342,7 +342,7 @@ jobs:
           retention-days: 14
 
       - name: Upload APK checksums
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexora-android-sha256-${{ github.sha }}
           path: dist/nexora/SHA256SUMS
