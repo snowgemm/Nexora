@@ -1,6 +1,6 @@
 # Android APK and Split-Set Preflight Contract
 
-**Status:** single-APK inspection, initial multi-APK consistency preflight and narrow Android Bedrock package detection are implemented. Device/emulator fixture validation and PackageInstaller hand-off remain pending.
+**Status:** single-APK inspection, multi-APK consistency preflight, Android PackageInstaller hand-off and narrow Bedrock package detection are implemented. Device/emulator fixture validation remains pending.
 
 ## Installed Bedrock package detection
 
@@ -36,7 +36,13 @@ The set preflight checks:
 - The preflight does not fully evaluate split dependency graphs, required split types, delivery conditions, dynamic-feature rules or device feature requirements.
 - A signer fingerprint identifies certificate bytes, not publisher identity, provenance, licensing or trust.
 - Android API 36+ platform verification is not a malware scan. Older Android versions show metadata only.
-- No package is installed, replaced, launched or redistributed by this feature. Android PackageInstaller remains the final platform authority and requires its normal system confirmation where applicable.
+- ## Android PackageInstaller hand-off
+
+After preflight succeeds, Nexora requires the package ID to be exactly `com.mojang.minecraftpe`; other APKs remain inspection-only. It then streams the exact private staged files into one `PackageInstaller.Session` in full-install mode. The base APK is written first; additional feature/configuration APKs receive generated session entry names, so untrusted manifest split names are never treated as filesystem paths. The session is associated with the single package name and aggregate byte size already checked by preflight. Nexora rechecks staged file lengths while copying and abandons an uncommitted session on cancellation or failure.
+
+On Android 8.0 and later, Nexora checks `PackageManager.canRequestPackageInstalls()`. When the source is not approved, the UI offers the app-specific `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` page. This permission is optional and can be revoked. The installer session is committed with an explicit mutable status callback on Android 12+ so PackageInstaller can deliver its confirmation intent and final status. The callback launches Android's own confirmation UI for `STATUS_PENDING_USER_ACTION`; final success, cancellation and failure are returned to Nexora's UI.
+
+The installation hand-off is intentionally limited to the official Minecraft Bedrock Android package. Nexora does not provide generic installation for arbitrary APKs. It does not use root, Shizuku, device-owner privileges, shell package-manager commands or privileged install flags. It does not auto-approve the Android dialog, suppress system policy, or claim that preflight guarantees safety/installability. Android PackageInstaller remains the final platform authority. A green preflight is only a consistency result, never a malware or provenance verdict.
 
 ## Resource limits
 
@@ -51,9 +57,11 @@ The set preflight checks:
 ## Follow-up validation
 
 - Test harmless signed APK fixtures containing base, feature and configuration splits on Android 10/11+ and API 36+ emulators/devices.
-- Compare candidate sets against Android PackageInstaller outcomes using harmless test applications.
+- Validate preflight behavior with harmless test APK fixtures on Android 10/11+ and API 36+ devices/emulators.
+- Validate PackageInstaller success, user cancellation, signature conflict, incompatible ABI and insufficient-storage outcomes with the licensed Minecraft Bedrock package on a test device/emulator.
+- Validate the install-source settings round trip and callback recovery after the Nexora activity is recreated.
 - Add full split dependency and required-type validation only after its manifest semantics are covered by fixtures.
-- Design a separate PackageInstaller flow with explicit user confirmation after the preflight is validated.
+- Add device-level end-to-end regression tests for successful Minecraft updates, user cancellation, signer mismatch and recovery after activity recreation.
 
 ## Official Android references
 

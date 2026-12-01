@@ -290,6 +290,60 @@ internal object ApkArchiveAnalyzer {
     }
 }
 
+/**
+ * Returns the currently installed package signer set, using the same rotation
+ * semantics as the APK archive inspector. Used only to validate updates to an
+ * existing Minecraft Bedrock installation.
+ */
+internal object InstalledPackageSigner {
+    @Suppress("DEPRECATION")
+    fun currentSignerSha256(
+        packageManager: PackageManager,
+        packageName: String
+    ): Set<String> {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val info = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(flags.toLong())
+                )
+            } else {
+                packageManager.getPackageInfo(packageName, flags)
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            throw IOException(
+                "Minecraft Bedrock is not installed. Install the official game first; Nexora only prepares updates to an existing installation."
+            )
+        }
+
+        val signers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+                ?: throw IOException("Android did not expose Minecraft's installed signing information.")
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners.orEmpty().toList()
+            } else {
+                listOfNotNull(signingInfo.signingCertificateHistory.orEmpty().lastOrNull())
+            }
+        } else {
+            info.signatures.orEmpty().toList()
+        }
+
+        if (signers.isEmpty()) {
+            throw IOException("Android did not expose the current Minecraft signing certificate.")
+        }
+        return signers.mapTo(LinkedHashSet()) { signer ->
+            MessageDigest.getInstance("SHA-256")
+                .digest(signer.toByteArray())
+                .toHex()
+        }
+    }
+}
+
 private fun sha256(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 

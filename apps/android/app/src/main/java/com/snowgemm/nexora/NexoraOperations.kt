@@ -11,6 +11,9 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import com.snowgemm.nexora.core.NexoraNative
 import com.snowgemm.nexora.packages.ApkPackageInspector
+import com.snowgemm.nexora.packages.ApkPackageInstaller
+import com.snowgemm.nexora.packages.ApkInstallPlanner
+import com.snowgemm.nexora.packages.InstalledPackageSigner
 import com.snowgemm.nexora.packages.ApkSplitArtifact
 import com.snowgemm.nexora.packages.ApkSplitSetValidator
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
@@ -485,6 +488,88 @@ internal class NexoraOperations(context: Context) {
                 deviceAbis = android.os.Build.SUPPORTED_ABIS.toSet()
             )
             return result.formatSummary()
+        } finally {
+            stagedFiles.asReversed().forEach { it.close() }
+        }
+    }
+
+    fun installApkSet(
+        selections: List<SafPickerSelection>,
+        onStatus: (String) -> Unit,
+        cancellationSignal: CancellationSignal
+    ): String {
+        if (selections.isEmpty()) throw IOException("Select at least one APK.")
+        if (selections.size > ApkSplitSetValidator.MAX_APK_COUNT) {
+            throw IOException(
+                "Select no more than ${ApkSplitSetValidator.MAX_APK_COUNT} APK files at once."
+            )
+        }
+
+        val stagedFiles = ArrayList<com.snowgemm.nexora.saf.SafWorkspaceFile>(selections.size)
+        val artifacts = ArrayList<ApkSplitArtifact>(selections.size)
+        var totalBytes = 0L
+
+        try {
+            selections.forEachIndexed { index, selection ->
+                cancellationSignal.throwIfCanceled()
+                onStatus("Staging Minecraft update APK ${index + 1} of ${selections.size}…")
+                val staged = SafDocumentGateway(applicationContext).importDocumentToWorkspace(
+                    selection = selection,
+                    displayName = "install-candidate-${index + 1}.apk",
+                    maxBytes = 1024L * 1024 * 1024,
+                    cancellationSignal = cancellationSignal
+                )
+                stagedFiles += staged
+
+                if (staged.bytesCopied > ApkSplitSetValidator.MAX_TOTAL_BYTES - totalBytes) {
+                    throw IOException("The selected APK set exceeds the 3 GiB total staging limit.")
+                }
+                totalBytes += staged.bytesCopied
+
+                onStatus("Checking package, split metadata and current signer for APK ${index + 1}…")
+                val report = ApkPackageInspector(applicationContext.packageManager)
+                    .inspect(staged.file, cancellationSignal)
+                artifacts += ApkSplitArtifact(
+                    displayName = "APK ${index + 1}",
+                    packageName = report.packageName,
+                    versionCode = report.versionCode,
+                    splitName = report.manifestSplitName,
+                    configForSplit = report.configForSplit,
+                    isFeatureSplit = report.isFeatureSplit,
+                    currentSignerSha256 = report.currentSignerSha256,
+                    fileSha256 = report.apkSha256,
+                    fileSizeBytes = staged.bytesCopied,
+                    nativeAbis = report.nativeAbis,
+                    signatureVerification = report.signatureVerification
+                )
+            }
+
+            cancellationSignal.throwIfCanceled()
+            onStatus("Validating the Minecraft Bedrock update APK set…")
+            val preflight = ApkSplitSetValidator.validate(
+                artifacts = artifacts,
+                deviceAbis = android.os.Build.SUPPORTED_ABIS.toSet()
+            )
+            if (!preflight.isConsistent) {
+                throw IOException(preflight.formatSummary())
+            }
+            onStatus("Checking the installed Minecraft Bedrock signing certificate…")
+            val installedSignerSha256 = InstalledPackageSigner.currentSignerSha256(
+                packageManager = applicationContext.packageManager,
+                packageName = BedrockInstallationDetector.PACKAGE_NAME
+            )
+            val plan = ApkInstallPlanner.create(
+                report = preflight,
+                installedCurrentSignerSha256 = installedSignerSha256
+            )
+            onStatus("Preparing a user-confirmed Minecraft update session…")
+            val handoff = ApkPackageInstaller(applicationContext).install(
+                plan = plan,
+                stagedFiles = stagedFiles.map { it.file },
+                cancellationSignal = cancellationSignal,
+                onStatus = onStatus
+            )
+            return preflight.formatSummary() + "\n\n" + handoff
         } finally {
             stagedFiles.asReversed().forEach { it.close() }
         }

@@ -235,11 +235,14 @@ internal fun CoreCard(coreVersion: String?) {
 internal fun OperationsCard(
     isConnected: Boolean,
     isBusy: Boolean,
+    installPermissionRequired: Boolean,
     status: String,
     result: String?,
     error: String?,
     onCancel: () -> Unit,
     onInspectApk: () -> Unit,
+    onInstallApkSet: () -> Unit,
+    onRequestInstallPermission: () -> Unit,
     onCreateBackup: () -> Unit,
     onVerifyBackup: () -> Unit,
     onRestoreBackup: () -> Unit
@@ -261,7 +264,7 @@ internal fun OperationsCard(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Inspect an APK or split set, create a verified backup, verify an archive, or restore into a new folder.",
+                text = "Inspect APK metadata, update an existing Minecraft Bedrock installation from a matching signed split set, create a verified backup, verify an archive, or restore into a new folder.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -279,7 +282,33 @@ internal fun OperationsCard(
                 Text("Inspect APK / split set")
             }
             Text(
-                text = "Select the base APK and any splits. Nexora checks manifest roles, package/version/signing consistency and ABI hints; it does not certify installability or safety.",
+                text = "Inspect APK metadata and split consistency. Updates require the official Minecraft Bedrock package and the same current signer as the installed game.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = onInstallApkSet,
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Update Minecraft Bedrock")
+            }
+            if (installPermissionRequired) {
+                Text(
+                    text = "Android requires you to allow Nexora as an install source. This is a separate Android setting and can be revoked at any time.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onRequestInstallPermission,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open install permission settings")
+                }
+            }
+            Text(
+                text = "Android checks the Minecraft package again and asks you to confirm. Other APKs remain inspection-only. Nexora checks the installed game's signer and never installs a fresh or mismatched package.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

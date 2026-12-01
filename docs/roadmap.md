@@ -79,7 +79,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Validate the inspector against harmless APK fixtures on Android devices and emulators; older Android versions intentionally report certificate metadata without a cryptographic-verification claim.
 - [x] Add multi-select APK preflight with binary-manifest split role parsing and package/version/current-signer/duplicate-content checks; it does not claim full installability.
 - [ ] Validate base/feature/configuration fixtures and split dependency rules on Android devices/emulators; compare results with PackageInstaller using harmless test apps.
-- [ ] Delegate package installation to Android's package installer with system confirmation.
+- [x] Delegate validated APK and split-set installation to Android PackageInstaller with app-specific install-source permission handling and system confirmation.
+- [ ] Validate the PackageInstaller hand-off against harmless test apps on supported Android devices/emulators.
 - [x] Add metadata-only discovery for user-selected Bedrock world folders; it identifies level.dat + db/ and reads optional levelname.txt with a 4 KiB bound.
 - [x] Import/export Bedrock worlds as validated .mcworld archives through SAF; supported pack formats remain open.
 - [x] Add case-insensitive Bedrock world search and A–Z / Z–A sorting with unit tests.

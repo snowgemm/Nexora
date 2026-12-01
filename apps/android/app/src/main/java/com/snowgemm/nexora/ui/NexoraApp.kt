@@ -1,6 +1,10 @@
 package com.snowgemm.nexora.ui
 
 import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.content.Context
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
@@ -15,12 +19,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +43,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.snowgemm.nexora.NexoraOperations
 import com.snowgemm.nexora.R
+import com.snowgemm.nexora.packages.ApkInstallPermissionRequiredException
+import com.snowgemm.nexora.packages.ApkInstallStatusContract
+import com.snowgemm.nexora.packages.ApkInstallUiResult
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
 import com.snowgemm.nexora.packages.BedrockWorldArchive
@@ -80,7 +89,10 @@ private const val WORLDS_TREE_URI_KEY = "bedrock_worlds_tree_uri"
 private const val WORLDS_TREE_FLAGS_KEY = "bedrock_worlds_tree_flags"
 
 @Composable
-fun NexoraApp() {
+internal fun NexoraApp(
+    installResult: ApkInstallUiResult? = null,
+    onDismissInstallResult: () -> Unit = {}
+) {
     val activityContext = LocalContext.current
     val context = activityContext.applicationContext
     val scope = rememberCoroutineScope()
@@ -98,6 +110,7 @@ fun NexoraApp() {
     var operationResult by remember { mutableStateOf<String?>(null) }
     var operationError by remember { mutableStateOf<String?>(null) }
     var activeCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
+    var installPermissionRequired by remember { mutableStateOf(false) }
     var pendingRestoreSelection by remember { mutableStateOf<SafPickerSelection?>(null) }
     var pendingRestoreGrant by remember { mutableStateOf<SafPersistedGrant?>(null) }
     var bedrockStatus by remember { mutableStateOf<BedrockInstallationStatus?>(null) }
@@ -153,6 +166,10 @@ fun NexoraApp() {
             } catch (cancelled: CancellationException) {
                 operationStatus = "Operation cancelled"
                 throw cancelled
+            } catch (failure: ApkInstallPermissionRequiredException) {
+                installPermissionRequired = true
+                operationStatus = "Installation permission required"
+                operationError = failure.message
             } catch (failure: Exception) {
                 operationStatus = "Operation failed"
                 operationError = failure.message ?: "The operation failed."
@@ -314,6 +331,18 @@ fun NexoraApp() {
         if (!selections.isNullOrEmpty()) {
             val started = startOperation("Preparing APK set inspection…") { onStatus, cancellationSignal ->
                 operations.inspectApkSet(selections, onStatus, cancellationSignal)
+            }
+            if (!started) operationError = "Another operation is already running."
+        }
+    }
+
+    val installApkPicker = rememberLauncherForActivityResult(
+        PickDocumentsContract()
+    ) { selections ->
+        if (!selections.isNullOrEmpty()) {
+            installPermissionRequired = false
+            val started = startOperation("Preparing Android package installation…") { onStatus, cancellationSignal ->
+                operations.installApkSet(selections, onStatus, cancellationSignal)
             }
             if (!started) operationError = "Another operation is already running."
         }
@@ -792,6 +821,7 @@ fun NexoraApp() {
                     OperationsCard(
                         isConnected = isConnected,
                         isBusy = isOperationRunning,
+                        installPermissionRequired = installPermissionRequired,
                         status = operationStatus,
                         result = operationResult,
                         error = operationError,
@@ -803,6 +833,36 @@ fun NexoraApp() {
                             apkPicker.launch(
                                 arrayOf("application/vnd.android.package-archive", "application/octet-stream")
                             )
+                        },
+                        onInstallApkSet = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                !activityContext.packageManager.canRequestPackageInstalls()
+                            ) {
+                                installPermissionRequired = true
+                                operationError = "Allow Nexora to install apps from this source in Android settings, then try again."
+                            } else {
+                                installPermissionRequired = false
+                                installApkPicker.launch(
+                                    arrayOf("application/vnd.android.package-archive", "application/octet-stream")
+                                )
+                            }
+                        },
+                        onRequestInstallPermission = {
+                            try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    activityContext.startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            Uri.parse("package:${activityContext.packageName}")
+                                        )
+                                    )
+                                } else {
+                                    installPermissionRequired = false
+                                }
+                            } catch (failure: Exception) {
+                                operationError = failure.message
+                                    ?: "Android could not open the install permission settings."
+                            }
                         },
                         onCreateBackup = {
                             backupPicker.launch(
@@ -836,6 +896,19 @@ fun NexoraApp() {
                 showSettingsCard = selectedTab == NexoraTab.Settings
             )
         }
+    }
+
+    installResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = onDismissInstallResult,
+            title = {
+                Text(if (result.succeeded) "Installation complete" else "Installation not completed")
+            },
+            text = { Text(result.message) },
+            confirmButton = {
+                TextButton(onClick = onDismissInstallResult) { Text("Done") }
+            }
+        )
     }
 }
 
