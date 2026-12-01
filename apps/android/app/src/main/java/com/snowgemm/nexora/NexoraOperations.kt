@@ -259,7 +259,7 @@ internal class NexoraOperations(context: Context) {
         val archiveFile = File(archiveParent, "world-${UUID.randomUUID()}.mcworld")
         try {
             BedrockWorldArchive.validateWorldDirectory(snapshot.directory)
-            requireAdditionalSpace(archiveParent, snapshot.report.totalBytes)
+            requireAdditionalSpace(archiveParent, BedrockWorldArchive.MAX_ARCHIVE_BYTES)
             onStatus("Building a portable .mcworld archive…")
             val packProgress = ProgressThrottle()
             val archive = BedrockWorldArchive.createArchive(
@@ -273,6 +273,17 @@ internal class NexoraOperations(context: Context) {
                 }
             )
             cancellationSignal.throwIfCanceled()
+            onStatus("Verifying the generated .mcworld archive…")
+            val verification = NexoraNative.inspectWorldArchive(archiveFile)
+            if (!verification.hasLevelDat ||
+                !verification.hasDatabaseFiles ||
+                verification.fileCount != archive.fileCount ||
+                verification.directoryCount != archive.directoryCount ||
+                verification.totalSizeBytes != archive.totalSizeBytes ||
+                verification.archiveSizeBytes != archive.archiveSizeBytes
+            ) {
+                throw IOException("The generated .mcworld archive failed its integrity check.")
+            }
 
             onStatus("Writing .mcworld file to the selected destination…")
             val exportProgress = ProgressThrottle()

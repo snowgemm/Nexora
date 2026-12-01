@@ -257,12 +257,25 @@ internal object BedrockWorldArchive {
             .trimEnd('.', ' ')
             .take(100)
             .trimEnd('.', ' ')
-        while (candidate.isNotEmpty() &&
-            runCatching { PortableDocumentName.validateSegment(candidate) }.isFailure
-        ) {
-            candidate = candidate.dropLast(1).trimEnd('.', ' ')
+        if (candidate.isBlank()) return "Imported World"
+        if (runCatching { PortableDocumentName.validateSegment(candidate) }.isSuccess) {
+            return candidate
         }
-        return candidate.ifBlank { "Imported World" }
+
+        val prefixed = "_$candidate"
+        if (runCatching { PortableDocumentName.validateSegment(prefixed) }.isSuccess) {
+            return prefixed
+        }
+
+        while (candidate.isNotEmpty()) {
+            candidate = candidate.dropLast(1).trimEnd('.', ' ')
+            if (candidate.isNotEmpty() &&
+                runCatching { PortableDocumentName.validateSegment(candidate) }.isSuccess
+            ) {
+                return candidate
+            }
+        }
+        return "Imported World"
     }
 
     private class ArchiveState(

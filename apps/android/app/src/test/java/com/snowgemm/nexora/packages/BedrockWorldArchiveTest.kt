@@ -5,6 +5,7 @@ import java.util.zip.ZipFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -12,11 +13,11 @@ import org.junit.runners.JUnit4
 
 @RunWith(JUnit4::class)
 class BedrockWorldArchiveTest {
-    private val temporary = TemporaryFolder()
+    @get:Rule
+    val temporary = TemporaryFolder()
 
     @Test
     fun createsMcworldWithBedrockFilesAtArchiveRoot() {
-        temporary.create()
         val world = temporary.newFolder("Survival")
         val database = File(world, "db")
         assertTrue(database.mkdir())
@@ -40,7 +41,6 @@ class BedrockWorldArchiveTest {
 
     @Test(expected = java.io.IOException::class)
     fun refusesFoldersWithoutBedrockDatabase() {
-        temporary.create()
         val world = temporary.newFolder("incomplete")
         File(world, "level.dat").writeBytes(byteArrayOf(1))
         BedrockWorldArchive.validateWorldDirectory(world)
@@ -53,7 +53,7 @@ class BedrockWorldArchiveTest {
             BedrockWorldArchive.uniqueFolderName("My World", listOf("My World"))
         )
         assertEquals(
-            "Imported World",
+            "_CON",
             BedrockWorldArchive.uniqueFolderName("CON", emptyList())
         )
     }

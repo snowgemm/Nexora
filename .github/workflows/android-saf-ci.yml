@@ -159,6 +159,8 @@ jobs:
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeVerifyBackup"
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativePlanRestore"
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeRestoreBackup"
+            "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeInspectWorldArchive"
+            "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeExtractWorldArchive"
           done
 
           EXPECTED_CERT=""
