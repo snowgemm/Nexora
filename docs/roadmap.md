@@ -81,7 +81,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Validate base/feature/configuration fixtures and split dependency rules on Android devices/emulators; compare results with PackageInstaller using harmless test apps.
 - [ ] Delegate package installation to Android's package installer with system confirmation.
 - [x] Add metadata-only discovery for user-selected Bedrock world folders; it identifies level.dat + db/ and reads optional levelname.txt with a 4 KiB bound.
-- [ ] Import/export worlds and supported pack formats through tested SAF provider operations.
+- [x] Import/export Bedrock worlds as validated .mcworld archives through SAF; supported pack formats remain open.
+- [x] Add case-insensitive Bedrock world search and A–Z / Z–A sorting with unit tests.
 - [x] Implement provider-backed restore into a new SAF child folder with preflight validation and best-effort rollback for partial failures; external provider validation remains open.
 
 **Exit criteria:** tested on supported Android versions and devices; package installation remains OS-controlled.
@@ -113,7 +114,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Performance and storage-use profiling.
 - [ ] Security review of archive, package and authentication flows.
 - [ ] License and attribution audit for dependencies and bundled assets.
-- [x] Automated CI for Rust formatting/Clippy/tests, Android APK builds, and Windows/Linux desktop package builds; pull-request validation is enabled.
+- [x] Automated CI for Rust formatting/Clippy/tests and Android APK builds; desktop packaging is manual-only while Android is the active target.
 - [ ] Reproducible release builds and checksums.
 - [ ] User-facing troubleshooting and recovery documentation.
 
@@ -125,11 +126,12 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Research MB Loader, Cinnabar, LeviLauncher Android, Zalith Launcher 2, Starling and RustLauncherMC; record feature and license boundaries.
 - [x] Add a responsive, dependency-free Android download website with Stable/Nightly asset discovery.
 - [x] Add a GitHub Pages deployment workflow with pinned actions and least-privilege permissions.
-- [ ] Enable GitHub Pages for this repository and verify the first public deployment.
-- [ ] Audit LeviLauncher-Android Apache-2.0 source modules before selecting code for reuse.
-- [ ] Build first-run onboarding and accessible world-library search/sort.
+- [x] Enable GitHub Pages and verify the public download site deployment.
+- [x] Audit LeviLauncher-Android Apache-2.0 source modules; reviewed archive extraction, filesystem assumptions and package manager coupling. No unsafe module was copied.
+- [x] Add accessible world-library search/sort.
+- [ ] Build first-run onboarding for game detection, SAF access and first backup.
 - [ ] Add a DocumentsProvider test harness and physical-device SAF validation.
 - [ ] Add optional offline diagnostics and crash-report export.
-- [ ] Establish vector icons, design tokens, motion guidelines and optional sound policy.
+- [x] Establish vector icons, design tokens, motion guidelines and optional sound policy.
 
 **Exit criteria:** website deployment is live; Android workflows are validated on real devices; copied code has traceable provenance and required notices.

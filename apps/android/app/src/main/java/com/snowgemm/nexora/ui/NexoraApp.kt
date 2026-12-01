@@ -4,6 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -27,9 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.snowgemm.nexora.NexoraOperations
+import com.snowgemm.nexora.R
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
 import com.snowgemm.nexora.packages.BedrockWorldArchive
@@ -59,11 +66,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class NexoraTab(val label: String, val symbol: String) {
-    Home("Home", "⌂"),
-    Library("Library", "▦"),
-    Tools("Tools", "⚒"),
-    Settings("Settings", "⚙")
+private enum class NexoraTab(val label: String, val iconRes: Int) {
+    Home("Home", R.drawable.ic_nav_home),
+    Library("Library", R.drawable.ic_nav_library),
+    Tools("Tools", R.drawable.ic_nav_tools),
+    Settings("Settings", R.drawable.ic_nav_settings)
 }
 
 private const val STORAGE_PREFS = "nexora_storage"
@@ -636,7 +643,23 @@ fun NexoraApp() {
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
-                        icon = { Text(tab.symbol) },
+                        icon = {
+                            val iconScale by animateFloatAsState(
+                                targetValue = if (selectedTab == tab) 1.08f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                            Icon(
+                                painter = painterResource(tab.iconRes),
+                                contentDescription = null,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                            )
+                        },
                         label = { Text(tab.label) }
                     )
                 }
