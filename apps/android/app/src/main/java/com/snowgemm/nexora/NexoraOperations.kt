@@ -259,7 +259,13 @@ internal class NexoraOperations(context: Context) {
         val archiveFile = File(archiveParent, "world-${UUID.randomUUID()}.mcworld")
         try {
             BedrockWorldArchive.validateWorldDirectory(snapshot.directory)
-            requireAdditionalSpace(archiveParent, BedrockWorldArchive.MAX_ARCHIVE_BYTES)
+            requireAdditionalSpace(
+                archiveParent,
+                BedrockWorldArchive.estimateArchiveBytes(
+                    uncompressedBytes = snapshot.report.totalBytes,
+                    fileCount = snapshot.report.fileCount
+                )
+            )
             onStatus("Building a portable .mcworld archive…")
             val packProgress = ProgressThrottle()
             val archive = BedrockWorldArchive.createArchive(

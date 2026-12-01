@@ -91,6 +91,19 @@ internal object BedrockWorldArchive {
 
     fun suggestedFileName(worldName: String): String = safeName(worldName) + ".mcworld"
 
+    fun estimateArchiveBytes(uncompressedBytes: Long, fileCount: Int): Long {
+        require(uncompressedBytes >= 0L) { "Uncompressed world size cannot be negative." }
+        require(fileCount >= 0) { "World file count cannot be negative." }
+        val baseBytes = uncompressedBytes.coerceAtMost(MAX_ARCHIVE_BYTES)
+        val overhead = uncompressedBytes / 100L + fileCount.toLong() * 512L + 1024L * 1024L
+        val estimated = if (baseBytes > Long.MAX_VALUE - overhead) {
+            Long.MAX_VALUE
+        } else {
+            baseBytes + overhead
+        }
+        return estimated.coerceAtMost(MAX_ARCHIVE_BYTES)
+    }
+
     fun uniqueFolderName(worldName: String, existingNames: Collection<String>): String {
         val base = safeName(worldName)
         val existing = existingNames.map { it.lowercase(Locale.ROOT) }.toHashSet()

@@ -116,6 +116,7 @@ internal fun BedrockWorldsCard(
     isConnected: Boolean,
     isConnecting: Boolean,
     isScanning: Boolean,
+    isBusy: Boolean,
     worlds: List<BedrockWorldSummary>,
     status: String?,
     folderError: String?,
@@ -158,7 +159,7 @@ internal fun BedrockWorldsCard(
             ) {
                 Button(
                     onClick = onChooseFolder,
-                    enabled = !isConnecting && !isScanning,
+                    enabled = !isConnecting && !isScanning && !isBusy,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(if (isConnecting) "Connecting…" else if (isConnected) "Change folder" else "Choose folder")
@@ -166,7 +167,7 @@ internal fun BedrockWorldsCard(
                 if (isConnected) {
                     OutlinedButton(
                         onClick = onDisconnect,
-                        enabled = !isConnecting && !isScanning
+                        enabled = !isConnecting && !isScanning && !isBusy
                     ) {
                         Text("Disconnect")
                     }
@@ -175,14 +176,14 @@ internal fun BedrockWorldsCard(
             if (isConnected && !isScanning) {
                 Button(
                     onClick = onScan,
-                    enabled = !isConnecting,
+                    enabled = !isConnecting && !isBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Scan worlds")
                 }
                 OutlinedButton(
                     onClick = onImportWorld,
-                    enabled = !isConnecting,
+                    enabled = !isConnecting && !isBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Import .mcworld")
@@ -245,7 +246,7 @@ internal fun BedrockWorldsCard(
                     }
                     OutlinedButton(
                         onClick = { onExportWorld(world) },
-                        enabled = isConnected && !isScanning,
+                        enabled = isConnected && !isScanning && !isBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Export .mcworld")

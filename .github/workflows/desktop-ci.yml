@@ -1,31 +1,7 @@
 name: Desktop Packages
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-    paths:
-      - "Cargo.toml"
-      - "crates/**"
-      - "apps/desktop/**"
-      - "rust-toolchain.toml"
-      - ".gitignore"
-      - ".github/workflows/desktop-ci.yml"
-      - ".github/workflows/android-saf-ci.yml"
-      - ".github/workflows/publish-releases.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "Cargo.toml"
-      - "crates/**"
-      - "apps/desktop/**"
-      - "rust-toolchain.toml"
-      - ".gitignore"
-      - ".github/workflows/desktop-ci.yml"
-      - ".github/workflows/android-saf-ci.yml"
-      - ".github/workflows/publish-releases.yml"
   workflow_dispatch:
-
 permissions:
   contents: read
 

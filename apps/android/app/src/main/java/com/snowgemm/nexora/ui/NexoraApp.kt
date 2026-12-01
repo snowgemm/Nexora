@@ -109,14 +109,15 @@ fun NexoraApp() {
         onCompleted: ((String) -> Unit)? = null,
         action: (onStatus: (String) -> Unit, cancellationSignal: CancellationSignal) -> String
     ): Boolean {
-        if (isOperationRunning) return false
+        if (isOperationRunning || isScanningWorlds || isConnectingWorldsFolder) return false
         val cancellationSignal = CancellationSignal()
+        isOperationRunning = true
+        activeCancellation = cancellationSignal
         scope.launch {
-            isOperationRunning = true
-            activeCancellation = cancellationSignal
             operationStatus = initialStatus
             operationResult = null
             operationError = null
+            var completedSummary: String? = null
             try {
                 val summary = withContext(Dispatchers.IO) {
                     action(
@@ -126,7 +127,7 @@ fun NexoraApp() {
                 }
                 operationResult = summary
                 operationStatus = "Completed"
-                onCompleted?.invoke(summary)
+                completedSummary = summary
             } catch (_: OperationCanceledException) {
                 operationStatus = "Operation cancelled"
             } catch (cancelled: CancellationException) {
@@ -139,6 +140,7 @@ fun NexoraApp() {
                 activeCancellation = null
                 isOperationRunning = false
             }
+            completedSummary?.let { summary -> onCompleted?.invoke(summary) }
         }
         return true
     }
@@ -372,7 +374,7 @@ fun NexoraApp() {
     }
 
     fun scanBedrockWorlds() {
-        if (isScanningWorlds) return
+        if (isScanningWorlds || isOperationRunning || isConnectingWorldsFolder) return
         val saved = readWorldsGrant(context)
         if (saved == null) {
             worldsFolderError = "Choose an accessible folder that directly contains Bedrock world folders."
@@ -381,8 +383,8 @@ fun NexoraApp() {
 
         val cancellationSignal = CancellationSignal()
         activeWorldScanCancellation = cancellationSignal
+        isScanningWorlds = true
         scope.launch {
-            isScanningWorlds = true
             worldsFolderError = null
             worldScanError = null
             worldScanStatus = "Preparing world scan…"
@@ -480,6 +482,7 @@ fun NexoraApp() {
     }
 
     fun disconnectWorldsFolder() {
+        if (isOperationRunning || isScanningWorlds || isConnectingWorldsFolder) return
         scope.launch {
             withContext(Dispatchers.IO) {
                 readWorldsGrant(context)?.let { (uri, flags) ->
@@ -619,6 +622,7 @@ fun NexoraApp() {
                 isConnected = worldsFolderConnected,
                 isConnecting = isConnectingWorldsFolder,
                 isScanning = isScanningWorlds,
+                isBusy = isOperationRunning,
                 worlds = bedrockWorlds,
                 status = worldScanStatus,
                 folderError = worldsFolderError,

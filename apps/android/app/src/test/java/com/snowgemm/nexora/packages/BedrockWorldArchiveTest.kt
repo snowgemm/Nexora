@@ -47,6 +47,22 @@ class BedrockWorldArchiveTest {
     }
 
     @Test
+    fun estimatesArchiveSpaceWithoutAlwaysReservingOneGiB() {
+        val estimate = BedrockWorldArchive.estimateArchiveBytes(
+            uncompressedBytes = 128L * 1024 * 1024,
+            fileCount = 2_000
+        )
+        assertTrue(estimate in (128L * 1024 * 1024)..(256L * 1024 * 1024))
+        assertEquals(
+            BedrockWorldArchive.MAX_ARCHIVE_BYTES,
+            BedrockWorldArchive.estimateArchiveBytes(
+                uncompressedBytes = 2L * 1024 * 1024 * 1024,
+                fileCount = 20_000
+            )
+        )
+    }
+
+    @Test
     fun createsUniquePortableFolderNames() {
         assertEquals(
             "My World (2)",

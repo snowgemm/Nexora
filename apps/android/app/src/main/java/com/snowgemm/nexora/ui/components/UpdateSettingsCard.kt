@@ -52,6 +52,7 @@ import com.snowgemm.nexora.updates.AppUpdate
 import com.snowgemm.nexora.updates.UpdateCenter
 import com.snowgemm.nexora.updates.UpdateChannel
 import com.snowgemm.nexora.updates.UpdatePreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -75,12 +76,15 @@ internal fun UpdateSettingsCard(activityContext: Context) {
         isChecking = true
         error = null
         try {
+            updater.pruneStaleDownloads()
             val found = updater.checkForUpdate(channel)
             update = found
+            downloadedApk = null
             if (found != null) {
                 message = "Có bản cập nhật · ${found.versionName}"
                 showDialog = true
             } else {
+                showDialog = false
                 message = if (channel == UpdateChannel.STABLE && BuildConfig.FLAVOR == "nightly") {
                     "Bản Stable hiện tại cũ hơn bản đang cài. Đợi bản Stable mới hơn để chuyển kênh."
                 } else {
@@ -88,6 +92,8 @@ internal fun UpdateSettingsCard(activityContext: Context) {
                 }
                 if (checkRequest > 0) Toast.makeText(activityContext, message, Toast.LENGTH_SHORT).show()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             message = "Không thể kiểm tra cập nhật."
             error = failure.message ?: "Update check failed."
@@ -147,11 +153,14 @@ internal fun UpdateSettingsCard(activityContext: Context) {
                 }
                 Switch(
                     checked = receivesNightly,
+                    enabled = !isChecking && !isDownloading,
                     onCheckedChange = {
                         receivesNightly = it
                         UpdatePreferences.setReceivesNightly(activityContext, it)
                         downloadedApk = null
                         update = null
+                        showDialog = false
+                        error = null
                         message = if (it) "Đã chọn kênh Nightly." else "Đã chọn kênh Stable."
                     }
                 )
@@ -233,6 +242,11 @@ internal fun UpdateSettingsCard(activityContext: Context) {
                         val ready = downloadedApk
                         if (ready != null) {
                             runCatching { updater.openInstaller(activityContext, ready) }
+                                .onSuccess { opened ->
+                                    if (!opened) {
+                                        message = "Đã mở cài đặt Android. Cho phép Nexora cài ứng dụng, quay lại và nhấn Cài đặt cập nhật."
+                                    }
+                                }
                                 .onFailure { error = it.message ?: "Không mở được trình cài đặt Android." }
                         } else {
                             scope.launch {
@@ -244,6 +258,8 @@ internal fun UpdateSettingsCard(activityContext: Context) {
                                         progress = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                                     }
                                     message = "Đã tải và xác minh. Xác nhận cài đặt trong Android."
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
                                 } catch (failure: Exception) {
                                     error = failure.message ?: "Tải cập nhật thất bại."
                                 } finally {
