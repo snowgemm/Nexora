@@ -11,6 +11,8 @@ on:
       - "rust-toolchain.toml"
       - ".gitignore"
       - ".github/workflows/desktop-ci.yml"
+      - ".github/workflows/android-saf-ci.yml"
+      - ".github/workflows/publish-releases.yml"
   pull_request:
     branches: [main]
     paths:
@@ -20,6 +22,8 @@ on:
       - "rust-toolchain.toml"
       - ".gitignore"
       - ".github/workflows/desktop-ci.yml"
+      - ".github/workflows/android-saf-ci.yml"
+      - ".github/workflows/publish-releases.yml"
   workflow_dispatch:
 
 permissions:
