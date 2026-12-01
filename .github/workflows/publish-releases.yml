@@ -1,0 +1,96 @@
+name: Publish Direct Downloads
+
+on:
+  workflow_run:
+    workflows:
+      - Android App and JNI CI
+      - Desktop Packages
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: nexora-direct-releases
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Download build artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p downloaded
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir downloaded
+          test -n "$(find downloaded -type f -print -quit)"
+
+      - name: Publish Beta and Stable direct-download assets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for CHANNEL in Beta Stable; do
+            if [[ "$CHANNEL" == "Beta" ]]; then
+              TAG="beta"
+              TITLE="Nexora Beta"
+              PRERELEASE="--prerelease"
+            else
+              TAG="stable"
+              TITLE="Nexora Stable"
+              PRERELEASE=""
+            fi
+
+            OUT="release-assets/$TAG"
+            mkdir -p "$OUT"
+
+            while IFS= read -r -d '' FILE; do
+              NAME="$(basename "$FILE")"
+              case "$NAME" in
+                *"Nexora-$CHANNEL-"*|SHA256SUMS*|BUILD-INFO*|Nexora-Windows-Signing-Certificate.cer|Nexora-Linux-Signing-Public-Key.asc)
+                  if [[ ! -e "$OUT/$NAME" ]]; then
+                    cp "$FILE" "$OUT/$NAME"
+                  fi
+                  ;;
+              esac
+            done < <(find downloaded -type f -print0)
+
+            if [[ "$CHANNEL" == "Beta" ]]; then
+              mapfile -t PACKAGES < <(find "$OUT" -maxdepth 1 -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -print)
+            else
+              mapfile -t PACKAGES < <(find "$OUT" -maxdepth 1 -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -print)
+            fi
+
+            if [[ "${#PACKAGES[@]}" -eq 0 ]]; then
+              echo "No $CHANNEL installers in this workflow run; nothing to publish for this channel."
+              continue
+            fi
+
+            if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              if [[ "$CHANNEL" == "Beta" ]]; then
+                gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$TITLE" --generate-notes --prerelease
+              else
+                gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$TITLE" --generate-notes
+              fi
+            fi
+
+            mapfile -t ASSETS < <(find "$OUT" -maxdepth 1 -type f -print | sort)
+            if [[ "${#ASSETS[@]}" -eq 0 ]]; then
+              echo "No release assets found for $CHANNEL."
+              exit 1
+            fi
+            gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            echo "Published $CHANNEL direct-download assets to $TAG."
+          done
