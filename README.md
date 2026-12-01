@@ -2,7 +2,7 @@
 
 **One launcher. Every world.**
 
-[Android CI](https://github.com/snowgemm/Nexora/actions/workflows/android-saf-ci.yml) · [Rust CI](https://github.com/snowgemm/Nexora/actions/workflows/rust-ci.yml) · [MIT License](LICENSE)
+[Website](https://snowgemm.github.io/Nexora/) · [Android CI](https://github.com/snowgemm/Nexora/actions/workflows/android-saf-ci.yml) · [Rust CI](https://github.com/snowgemm/Nexora/actions/workflows/rust-ci.yml) · [MIT License](LICENSE)
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. It aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation and licensing constraints.
 
@@ -16,6 +16,11 @@ Nexora is a planned cross-platform launcher and library manager for Minecraft Ja
 The Android publisher waits only for the matching Android CI run. It attaches the original ARM64 and x86_64 APKs, channel update manifest and SHA-256 checksums to the corresponding rolling GitHub Release. End users do not need to extract Actions artifacts. Desktop packaging is paused from automatic push builds and remains manually runnable for a later development phase.
 
 Android includes a Receive Nightly Updates control in Settings in both flavors. It defaults off in Stable and on in Nightly, with the preference retained across updates. Both flavors share the same application ID and release signing certificate. Moving to an older Stable build from Nightly requires a newer Stable release because Android does not permit version downgrades. The updater validates the channel manifest, APK size, SHA-256 digest, package identity and installed signing certificate before handing installation to Android for user confirmation.
+
+## Website and research
+
+- [Download Nexora](https://snowgemm.github.io/Nexora/) — Android Stable and Nightly APKs, resolved from GitHub Releases.
+- [Launcher comparison and source-reuse decisions](docs/research/launcher-benchmark.md).
 
 ## Architecture
 
@@ -58,7 +63,7 @@ Android CI builds and verifies Nightly and Stable APKs for ARM64 and x86_64, che
 
 Nexora uses Android's Storage Access Framework (SAF). Select the accessible folder that directly contains your Bedrock world folders (commonly named `minecraftWorlds`). Android 11 and later restricts SAF access to `Android/data` and `Android/obb`; Nexora does not bypass those platform restrictions. Worlds stored only in Minecraft's private app storage must be exported from Minecraft before Nexora can manage them. See the [Android storage access restrictions](https://developer.android.com/training/data-storage/shared/documents-files#access-restrictions).
 
-The current Android build supports `arm64-v8a` and `x86_64` APKs, with Android 6.0 (API 23) as the minimum version. Bedrock world import/export runs locally and leaves the original world untouched during export.
+The Android UI is organized into Home, Library, Tools and Settings sections. The current Android build supports `arm64-v8a` and `x86_64` APKs, with Android 6.0 (API 23) as the minimum version. Bedrock world import/export runs locally and leaves the original world untouched during export.
 
 ## Update implementation boundaries
 

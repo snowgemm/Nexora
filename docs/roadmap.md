@@ -118,3 +118,18 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] User-facing troubleshooting and recovery documentation.
 
 **Exit criteria:** release artifacts are tested, documented and traceable to source commits.
+
+
+## Phase 7 — Android launcher productization and public website
+
+- [x] Research MB Loader, Cinnabar, LeviLauncher Android, Zalith Launcher 2, Starling and RustLauncherMC; record feature and license boundaries.
+- [x] Add a responsive, dependency-free Android download website with Stable/Nightly asset discovery.
+- [x] Add a GitHub Pages deployment workflow with pinned actions and least-privilege permissions.
+- [ ] Enable GitHub Pages for this repository and verify the first public deployment.
+- [ ] Audit LeviLauncher-Android Apache-2.0 source modules before selecting code for reuse.
+- [ ] Build first-run onboarding and accessible world-library search/sort.
+- [ ] Add a DocumentsProvider test harness and physical-device SAF validation.
+- [ ] Add optional offline diagnostics and crash-report export.
+- [ ] Establish vector icons, design tokens, motion guidelines and optional sound policy.
+
+**Exit criteria:** website deployment is live; Android workflows are validated on real devices; copied code has traceable provenance and required notices.

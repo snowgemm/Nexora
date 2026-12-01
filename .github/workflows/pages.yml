@@ -1,0 +1,66 @@
+name: Deploy Nexora Website
+
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Validate static website
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Validate site
+        run: |
+          set -euo pipefail
+          test -s website/index.html
+          test -s website/styles.css
+          test -s website/app.js
+          test -s website/assets/nexora-mark.svg
+          grep -q 'id="downloads"' website/index.html
+          grep -q 'Nexora-Nightly-arm64-v8a.apk' website/index.html
+          grep -q 'Nexora-Stable-arm64-v8a.apk' website/index.html
+          node --check website/app.js
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          parser = HTMLParser()
+          parser.feed(Path("website/index.html").read_text(encoding="utf-8"))
+          parser.close()
+          for item in ("website/styles.css", "website/app.js", "website/assets/nexora-mark.svg"):
+              path = Path(item)
+              if not path.is_file() or not path.stat().st_size:
+                  raise SystemExit(f"Missing or empty asset: {item}")
+          print("Website structure checks passed.")
+          PY
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: website
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish website
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
