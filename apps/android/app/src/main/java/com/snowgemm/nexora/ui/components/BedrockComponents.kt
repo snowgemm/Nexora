@@ -13,14 +13,21 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
+import com.snowgemm.nexora.packages.BedrockWorldScanner
 import com.snowgemm.nexora.packages.BedrockWorldSummary
 
 @Composable
@@ -129,6 +136,14 @@ internal fun BedrockWorldsCard(
     onExportWorld: (BedrockWorldSummary) -> Unit,
     onCancel: () -> Unit
 ) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var sortDescending by rememberSaveable { mutableStateOf(false) }
+    val filteredWorlds = BedrockWorldScanner.searchAndSort(
+        worlds = worlds,
+        query = searchQuery,
+        descending = sortDescending
+    )
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -219,7 +234,37 @@ internal fun BedrockWorldsCard(
                     color = MaterialTheme.colorScheme.error
                 )
             }
-            worlds.take(12).forEach { world ->
+            if (worlds.isNotEmpty()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Search worlds") }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${filteredWorlds.size} of ${worlds.size} worlds",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { sortDescending = !sortDescending }) {
+                        Text(if (sortDescending) "Sort: Z–A" else "Sort: A–Z")
+                    }
+                }
+            }
+            if (worlds.isNotEmpty() && filteredWorlds.isEmpty()) {
+                Text(
+                    text = "No worlds match this search.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            filteredWorlds.take(12).forEach { world ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = world.displayName,
@@ -254,9 +299,9 @@ internal fun BedrockWorldsCard(
                     }
                 }
             }
-            if (worlds.size > 12) {
+            if (filteredWorlds.size > 12) {
                 Text(
-                    text = "${worlds.size - 12} more world(s) not shown.",
+                    text = "Showing 12 of ${filteredWorlds.size} matches. Refine your search to narrow the list.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

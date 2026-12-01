@@ -54,6 +54,26 @@ internal object BedrockWorldScanner {
         )
     }
 
+    fun searchAndSort(
+        worlds: List<BedrockWorldSummary>,
+        query: String,
+        descending: Boolean = false
+    ): List<BedrockWorldSummary> {
+        val normalizedQuery = query.trim().lowercase(Locale.ROOT)
+        val sorted = worlds.asSequence()
+            .filter { world ->
+                normalizedQuery.isEmpty() ||
+                    world.displayName.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                    world.folderName.lowercase(Locale.ROOT).contains(normalizedQuery)
+            }
+            .sortedWith(
+                compareBy<BedrockWorldSummary> { it.displayName.lowercase(Locale.ROOT) }
+                    .thenBy { it.folderName.lowercase(Locale.ROOT) }
+            )
+            .toList()
+        return if (descending) sorted.asReversed() else sorted
+    }
+
     fun readDisplayName(bytes: ByteArray, fallback: String): String {
         require(bytes.size <= MAX_LEVEL_NAME_BYTES) {
             "World name metadata exceeds the supported 4 KiB limit"

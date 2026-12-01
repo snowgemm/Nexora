@@ -101,6 +101,61 @@ class BedrockWorldScannerTest {
     }
 
     @Test
+    fun searchesDisplayNameAndFolderNameWithoutCaseSensitivity() {
+        val worlds = listOf(
+            world("alpha-folder", "Caves"),
+            world("beta-folder", "Ocean Base"),
+            world("my-redstone", "Redstone Lab")
+        )
+
+        assertEquals(
+            listOf("Ocean Base"),
+            BedrockWorldScanner.searchAndSort(worlds, "OCEAN").map { it.displayName }
+        )
+        assertEquals(
+            listOf("Redstone Lab"),
+            BedrockWorldScanner.searchAndSort(worlds, "MY-REDSTONE").map { it.displayName }
+        )
+    }
+
+    @Test
+    fun sortsWorldsByNameAndSupportsReverseOrder() {
+        val worlds = listOf(
+            world("z-folder", "Zeta"),
+            world("a-folder", "Alpha"),
+            world("m-folder", "Middle")
+        )
+
+        assertEquals(
+            listOf("Alpha", "Middle", "Zeta"),
+            BedrockWorldScanner.searchAndSort(worlds, "").map { it.displayName }
+        )
+        assertEquals(
+            listOf("Zeta", "Middle", "Alpha"),
+            BedrockWorldScanner.searchAndSort(worlds, "", descending = true).map { it.displayName }
+        )
+    }
+
+    @Test
+    fun trimsSearchQueryAndReturnsEmptyForNoMatches() {
+        val worlds = listOf(world("one", "My World"))
+
+        assertEquals(
+            listOf("My World"),
+            BedrockWorldScanner.searchAndSort(worlds, "  my  ").map { it.displayName }
+        )
+        assertTrue(BedrockWorldScanner.searchAndSort(worlds, "missing").isEmpty())
+    }
+
+    private fun world(folder: String, name: String) = BedrockWorldSummary(
+        folderName = folder,
+        displayName = name,
+        hasWorldIcon = false,
+        hasBehaviorPacks = false,
+        hasResourcePacks = false
+    )
+
+    @Test
     fun readsBoundedWorldNameAndFallsBackForBlankContent() {
         assertEquals(
             "My World",
