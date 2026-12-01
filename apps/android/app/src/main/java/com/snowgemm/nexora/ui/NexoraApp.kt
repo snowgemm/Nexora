@@ -760,12 +760,12 @@ fun NexoraApp() {
                     )
                 }
             }
+            UpdateSettingsCard(
+                activityContext = activityContext,
+                showSettingsCard = selectedTab == NexoraTab.Settings
+            )
         }
     }
-    UpdateSettingsCard(
-        activityContext = activityContext,
-        showSettingsCard = selectedTab == NexoraTab.Settings
-    )
 }
 
 private fun saveGrant(context: Context, uriString: String, modeFlags: Int) {
