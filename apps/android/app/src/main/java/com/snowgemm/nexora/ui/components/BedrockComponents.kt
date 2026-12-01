@@ -115,6 +115,7 @@ internal fun BedrockCard(
 internal fun BedrockWorldsCard(
     isConnected: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean,
     isScanning: Boolean,
     isBusy: Boolean,
     worlds: List<BedrockWorldSummary>,
@@ -159,7 +160,7 @@ internal fun BedrockWorldsCard(
             ) {
                 Button(
                     onClick = onChooseFolder,
-                    enabled = !isConnecting && !isScanning && !isBusy,
+                    enabled = !isConnecting && !isDisconnecting && !isScanning && !isBusy,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(if (isConnecting) "Connecting…" else if (isConnected) "Change folder" else "Choose folder")
@@ -167,23 +168,23 @@ internal fun BedrockWorldsCard(
                 if (isConnected) {
                     OutlinedButton(
                         onClick = onDisconnect,
-                        enabled = !isConnecting && !isScanning && !isBusy
+                        enabled = !isConnecting && !isDisconnecting && !isScanning && !isBusy
                     ) {
-                        Text("Disconnect")
+                        Text(if (isDisconnecting) "Disconnecting…" else "Disconnect")
                     }
                 }
             }
             if (isConnected && !isScanning) {
                 Button(
                     onClick = onScan,
-                    enabled = !isConnecting && !isBusy,
+                    enabled = !isConnecting && !isDisconnecting && !isBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Scan worlds")
                 }
                 OutlinedButton(
                     onClick = onImportWorld,
-                    enabled = !isConnecting && !isBusy,
+                    enabled = !isConnecting && !isDisconnecting && !isBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Import .mcworld")
@@ -246,7 +247,7 @@ internal fun BedrockWorldsCard(
                     }
                     OutlinedButton(
                         onClick = { onExportWorld(world) },
-                        enabled = isConnected && !isScanning && !isBusy,
+                        enabled = isConnected && !isScanning && !isDisconnecting && !isBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Export .mcworld")

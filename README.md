@@ -13,7 +13,7 @@ Nexora is a planned cross-platform launcher and library manager for Minecraft Ja
 - [Nexora Nightly](https://github.com/snowgemm/Nexora/releases/tag/nightly) — rolling prerelease packages from successful builds on main.
 - [Nexora Stable](https://github.com/snowgemm/Nexora/releases/tag/stable) — rolling stable packages published only from version tags such as v0.2.0.
 
-The publisher waits for Android and Desktop CI to succeed for the same commit before attaching original APK, EXE, DEB and AppImage files to a GitHub Release. Update manifests, checksums and package-signing material are published alongside the installers. End users do not need to extract Actions artifacts.
+The Android publisher waits only for the matching Android CI run. It attaches the original ARM64 and x86_64 APKs, channel update manifest and SHA-256 checksums to the corresponding rolling GitHub Release. End users do not need to extract Actions artifacts. Desktop packaging is paused from automatic push builds and remains manually runnable for a later development phase.
 
 Android includes a Receive Nightly Updates control in Settings in both flavors. It defaults off in Stable and on in Nightly, with the preference retained across updates. Both flavors share the same application ID and release signing certificate. Moving to an older Stable build from Nightly requires a newer Stable release because Android does not permit version downgrades. The updater validates the channel manifest, APK size, SHA-256 digest, package identity and installed signing certificate before handing installation to Android for user confirmation.
 
@@ -32,7 +32,7 @@ The Rust core exposes portable domain logic. Android framework operations remain
 
 ## Current implementation
 
-The Android app can detect and open an already-installed Bedrock package after an explicit user action, scan a user-selected worlds folder, inspect APK and split-set metadata, and create, verify or restore Nexora backup archives. It does not install Minecraft or access Minecraft private app data.
+The Android app can detect and open an already-installed Bedrock package after an explicit user action, scan a user-selected worlds folder, import and export validated .mcworld archives, inspect APK and split-set metadata, and create, verify or restore Nexora backup archives. It does not install Minecraft or access Minecraft private app data.
 
 The Tauri desktop app is connected to the shared Rust Core for local backup creation, archive verification, restore preview and restore into a new folder. It does not yet launch Minecraft or manage Java/Bedrock installations.
 
@@ -52,7 +52,13 @@ Build Android JNI libraries with scripts/build-android-native.sh. Then, from app
 ./gradlew :saf:testDebugUnitTest :app:testNightlyDebugUnitTest :app:testStableDebugUnitTest :saf:lintDebug :saf:lintRelease :app:lintNightlyRelease :app:lintStableRelease :app:assembleNightlyRelease :app:assembleStableRelease
 ```
 
-Desktop CI builds Windows NSIS EXEs and Linux DEB/AppImage packages for x64 and ARM64. Windows installers are Authenticode-signed; Linux packages receive detached GPG signatures. Android CI verifies four signed APKs and generates channel update manifests. Nightly follows main; Stable follows version tags. The release publisher requires successful Android and Desktop builds for the same commit.
+Android CI builds and verifies Nightly and Stable APKs for ARM64 and x86_64, checks Rust JNI exports, runs unit tests and lint, verifies APK signatures and generates channel update manifests. Nightly follows main; Stable follows version tags. Desktop CI is available through manual workflow dispatch only while Android is the active target.
+
+## Android storage boundaries
+
+Nexora uses Android's Storage Access Framework (SAF). Select the accessible folder that directly contains your Bedrock world folders (commonly named `minecraftWorlds`). Android 11 and later restricts SAF access to `Android/data` and `Android/obb`; Nexora does not bypass those platform restrictions. Worlds stored only in Minecraft's private app storage must be exported from Minecraft before Nexora can manage them. See the [Android storage access restrictions](https://developer.android.com/training/data-storage/shared/documents-files#access-restrictions).
+
+The current Android build supports `arm64-v8a` and `x86_64` APKs, with Android 6.0 (API 23) as the minimum version. Bedrock world import/export runs locally and leaves the original world untouched during export.
 
 ## Update implementation boundaries
 

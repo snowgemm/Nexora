@@ -164,8 +164,9 @@ class UpdateCenter(private val context: Context) {
         }
         if (!directory.isDirectory) throw IOException("The update cache path is not a directory.")
 
-        val destination = File(directory, update.fileName)
-        val partial = File(directory, "${update.fileName}.${System.nanoTime()}.part")
+        val cacheFileName = "${update.channel.tag}-${update.versionCode}-${update.sha256.take(12)}-${update.fileName}"
+        val destination = File(directory, cacheFileName)
+        val partial = File(directory, "$cacheFileName.${System.nanoTime()}.part")
         val connection = openConnection(update.downloadUrl)
         try {
             val announcedSize = connection.contentLength.toLong()
@@ -207,8 +208,15 @@ class UpdateCenter(private val context: Context) {
                 throw IOException("SHA-256 verification failed. The downloaded APK was rejected.")
             }
             verifyPackageIdentity(partial, update)
-            if (destination.exists() && !destination.delete()) {
-                throw IOException("Could not replace the previous verified APK.")
+            if (destination.exists()) {
+                if (sha256(destination).equals(update.sha256, ignoreCase = true)) {
+                    verifyPackageIdentity(destination, update)
+                    partial.delete()
+                    return@withContext destination
+                }
+                if (!destination.delete()) {
+                    throw IOException("Could not replace the corrupted cached APK.")
+                }
             }
             if (!partial.renameTo(destination)) {
                 throw IOException("Could not finalize the verified APK download.")

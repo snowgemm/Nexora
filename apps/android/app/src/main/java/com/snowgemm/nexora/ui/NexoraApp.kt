@@ -89,6 +89,7 @@ fun NexoraApp() {
     var bedrockLaunchError by remember { mutableStateOf<String?>(null) }
     var worldsFolderConnected by remember { mutableStateOf(false) }
     var isConnectingWorldsFolder by remember { mutableStateOf(false) }
+    var isDisconnectingWorldsFolder by remember { mutableStateOf(false) }
     var worldsFolderError by remember { mutableStateOf<String?>(null) }
     var bedrockWorlds by remember { mutableStateOf<List<BedrockWorldSummary>>(emptyList()) }
     var pendingWorldExport by remember { mutableStateOf<BedrockWorldSummary?>(null) }
@@ -109,7 +110,9 @@ fun NexoraApp() {
         onCompleted: ((String) -> Unit)? = null,
         action: (onStatus: (String) -> Unit, cancellationSignal: CancellationSignal) -> String
     ): Boolean {
-        if (isOperationRunning || isScanningWorlds || isConnectingWorldsFolder) return false
+        if (isOperationRunning || isScanningWorlds ||
+            isConnectingWorldsFolder || isDisconnectingWorldsFolder
+        ) return false
         val cancellationSignal = CancellationSignal()
         isOperationRunning = true
         activeCancellation = cancellationSignal
@@ -181,13 +184,18 @@ fun NexoraApp() {
     }
 
     val worldsFolderPicker = rememberLauncherForActivityResult(PickTreeContract()) { selection ->
-        if (selection != null) {
+        if (selection != null &&
+            !isConnectingWorldsFolder &&
+            !isDisconnectingWorldsFolder &&
+            !isScanningWorlds &&
+            !isOperationRunning
+        ) {
+            isConnectingWorldsFolder = true
+            worldsFolderError = null
             scope.launch {
-                isConnectingWorldsFolder = true
-                worldsFolderError = null
-                val previous = readWorldsGrant(context)
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
+                try {
+                    val previous = readWorldsGrant(context)
+                    val count = withContext(Dispatchers.IO) {
                         val grant = SafPersistedGrant.persist(
                             resolver = context.contentResolver,
                             selection = selection,
@@ -195,11 +203,13 @@ fun NexoraApp() {
                             requireWrite = true,
                             requireTree = true
                         )
+                        var accepted = false
                         try {
-                            val count = SafTreeGateway(context, grant).listChildren(
+                            val entryCount = SafTreeGateway(context, grant).listChildren(
                                 maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES
                             ).size
                             saveWorldsGrant(context, grant.uriString, grant.modeFlags)
+                            accepted = true
                             previous?.takeIf { it.first != grant.uriString }?.let { old ->
                                 runCatching {
                                     context.contentResolver.releasePersistableUriPermission(
@@ -208,23 +218,25 @@ fun NexoraApp() {
                                     )
                                 }
                             }
-                            count
-                        } catch (failure: Exception) {
-                            runCatching { grant.release(context.contentResolver) }
-                            throw failure
+                            entryCount
+                        } finally {
+                            if (!accepted) {
+                                runCatching { grant.release(context.contentResolver) }
+                            }
                         }
                     }
-                }
-                result.onSuccess { count ->
                     worldsFolderConnected = true
                     worldsFolderError = null
                     bedrockWorlds = emptyList()
                     worldScanError = null
                     worldScanStatus = "Folder connected • $count direct entries available."
-                }.onFailure { failure ->
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
                     worldsFolderError = failure.message ?: "Could not access the selected worlds folder."
+                } finally {
+                    isConnectingWorldsFolder = false
                 }
-                isConnectingWorldsFolder = false
             }
         }
     }
@@ -374,7 +386,9 @@ fun NexoraApp() {
     }
 
     fun scanBedrockWorlds() {
-        if (isScanningWorlds || isOperationRunning || isConnectingWorldsFolder) return
+        if (isScanningWorlds || isOperationRunning ||
+            isConnectingWorldsFolder || isDisconnectingWorldsFolder
+        ) return
         val saved = readWorldsGrant(context)
         if (saved == null) {
             worldsFolderError = "Choose an accessible folder that directly contains Bedrock world folders."
@@ -482,24 +496,35 @@ fun NexoraApp() {
     }
 
     fun disconnectWorldsFolder() {
-        if (isOperationRunning || isScanningWorlds || isConnectingWorldsFolder) return
+        if (isOperationRunning || isScanningWorlds ||
+            isConnectingWorldsFolder || isDisconnectingWorldsFolder
+        ) return
+        isDisconnectingWorldsFolder = true
         scope.launch {
-            withContext(Dispatchers.IO) {
-                readWorldsGrant(context)?.let { (uri, flags) ->
-                    runCatching {
-                        context.contentResolver.releasePersistableUriPermission(
-                            android.net.Uri.parse(uri),
-                            flags
-                        )
+            try {
+                withContext(Dispatchers.IO) {
+                    readWorldsGrant(context)?.let { (uri, flags) ->
+                        runCatching {
+                            context.contentResolver.releasePersistableUriPermission(
+                                android.net.Uri.parse(uri),
+                                flags
+                            )
+                        }
                     }
+                    clearWorldsGrant(context)
                 }
-                clearWorldsGrant(context)
+                worldsFolderConnected = false
+                bedrockWorlds = emptyList()
+                worldScanStatus = null
+                worldScanError = null
+                worldsFolderError = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                worldsFolderError = failure.message ?: "Could not disconnect the selected worlds folder."
+            } finally {
+                isDisconnectingWorldsFolder = false
             }
-            worldsFolderConnected = false
-            bedrockWorlds = emptyList()
-            worldScanStatus = null
-            worldScanError = null
-            worldsFolderError = null
         }
     }
 
@@ -621,6 +646,7 @@ fun NexoraApp() {
             BedrockWorldsCard(
                 isConnected = worldsFolderConnected,
                 isConnecting = isConnectingWorldsFolder,
+                isDisconnecting = isDisconnectingWorldsFolder,
                 isScanning = isScanningWorlds,
                 isBusy = isOperationRunning,
                 worlds = bedrockWorlds,
