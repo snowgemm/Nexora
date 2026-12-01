@@ -157,11 +157,12 @@ jobs:
           fi
           OUT="release-assets/$TAG"
           PREVIOUS_SHA=""
-          REF_PATH="repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"
-          if gh api "$REF_PATH" >/dev/null 2>&1; then
+          REF_GET_PATH="repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"
+          REF_UPDATE_PATH="repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG"
+          if gh api "$REF_GET_PATH" >/dev/null 2>&1; then
             PREVIOUS_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq '.sha')"
             if [[ "$PREVIOUS_SHA" != "$TARGET_SHA" ]]; then
-              gh api --method PATCH "$REF_PATH" \
+              gh api --method PATCH "$REF_UPDATE_PATH" \
                 -f sha="$TARGET_SHA" -F force=true >/dev/null
             fi
           else
