@@ -163,6 +163,11 @@ jobs:
       - name: Assemble signed Nightly and Stable release APKs
         if: github.event_name != 'pull_request'
         working-directory: apps/android
+        env:
+          NEXORA_KEYSTORE_PASSWORD: ${{ secrets.NEXORA_KEYSTORE_PASSWORD }}
+          NEXORA_KEY_ALIAS: ${{ secrets.NEXORA_KEY_ALIAS }}
+          NEXORA_KEY_PASSWORD: ${{ secrets.NEXORA_KEY_PASSWORD }}
+          NEXORA_KEYSTORE_TYPE: ${{ vars.NEXORA_KEYSTORE_TYPE || 'JKS' }}
         run: |
           VERSION_NAME="0.1.0"
           if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?)$ ]]; then
