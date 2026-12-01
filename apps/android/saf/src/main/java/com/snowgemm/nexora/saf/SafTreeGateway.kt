@@ -329,7 +329,9 @@ class SafTreeGateway(
             val mimeIndex = result.getColumnIndexOrThrow(
                 DocumentsContract.Document.COLUMN_MIME_TYPE
             )
-            val flagsIndex = result.getColumnIndexOrThrow(
+            // COLUMN_FLAGS is optional for some third-party DocumentsProviders.
+            // A missing capability hint must not block read-only directory listing.
+            val flagsIndex = result.getColumnIndex(
                 DocumentsContract.Document.COLUMN_FLAGS
             )
             if (!result.moveToFirst() || result.isNull(mimeIndex) || result.isNull(flagsIndex)) {
@@ -534,10 +536,11 @@ class SafTreeGateway(
                 } else {
                     null
                 }
-                if (result.isNull(flagsIndex)) {
-                    throw IOException("Document provider returned no document flags")
+                val flags = if (flagsIndex >= 0 && !result.isNull(flagsIndex)) {
+                    result.getInt(flagsIndex)
+                } else {
+                    0
                 }
-                val flags = result.getInt(flagsIndex)
                 documents += SafDocument(
                     uri = DocumentsContract.buildDocumentUriUsingTree(grant.uri, documentId),
                     documentId = documentId,
