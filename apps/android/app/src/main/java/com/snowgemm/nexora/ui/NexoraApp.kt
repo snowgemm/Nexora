@@ -750,7 +750,6 @@ fun NexoraApp() {
                 }
                 NexoraTab.Settings -> {
                     SectionLabel("UPDATE CHANNEL")
-                    UpdateSettingsCard(activityContext)
                     Text(
                         text = "Offline-first foundation • Minecraft files remain under your control.",
                         style = MaterialTheme.typography.labelMedium,
@@ -762,15 +761,11 @@ fun NexoraApp() {
                 }
             }
         }
-    } foundation • Minecraft files remain under your control.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 12.dp)
-            )
-        }
     }
+    UpdateSettingsCard(
+        activityContext = activityContext,
+        showSettingsCard = selectedTab == NexoraTab.Settings
+    )
 }
 
 private fun saveGrant(context: Context, uriString: String, modeFlags: Int) {

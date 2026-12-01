@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -39,11 +38,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -57,7 +59,10 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
-internal fun UpdateSettingsCard(activityContext: Context) {
+internal fun UpdateSettingsCard(
+    activityContext: Context,
+    showSettingsCard: Boolean = true
+) {
     val updater = remember(activityContext) { UpdateCenter(activityContext.applicationContext) }
     var receivesNightly by remember { mutableStateOf(UpdatePreferences.receivesNightly(activityContext)) }
     val channel = if (receivesNightly) UpdateChannel.NIGHTLY else UpdateChannel.STABLE
@@ -102,88 +107,90 @@ internal fun UpdateSettingsCard(activityContext: Context) {
         }
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp).animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    if (showSettingsCard) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.padding(18.dp).animateContentSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Cập nhật ứng dụng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "v${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(50)) {
-                    Text(
-                        channel.label.uppercase(),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Nhận cập nhật Nightly", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text(
-                        "Bật để theo dõi Nightly, tắt để theo dõi Stable. Nếu Stable cũ hơn bản đang cài, hãy chờ bản Stable mới hơn.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Cập nhật ứng dụng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "v${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(50)) {
+                        Text(
+                            channel.label.uppercase(),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+    
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text("Nhận cập nhật Nightly", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Bật để theo dõi Nightly, tắt để theo dõi Stable. Nếu Stable cũ hơn bản đang cài, hãy chờ bản Stable mới hơn.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = receivesNightly,
+                        enabled = !isChecking && !isDownloading,
+                        onCheckedChange = {
+                            receivesNightly = it
+                            UpdatePreferences.setReceivesNightly(activityContext, it)
+                            downloadedApk = null
+                            update = null
+                            showDialog = false
+                            error = null
+                            message = if (it) "Đã chọn kênh Nightly." else "Đã chọn kênh Stable."
+                        }
                     )
                 }
-                Switch(
-                    checked = receivesNightly,
-                    enabled = !isChecking && !isDownloading,
-                    onCheckedChange = {
-                        receivesNightly = it
-                        UpdatePreferences.setReceivesNightly(activityContext, it)
-                        downloadedApk = null
-                        update = null
-                        showDialog = false
-                        error = null
-                        message = if (it) "Đã chọn kênh Nightly." else "Đã chọn kênh Stable."
-                    }
+    
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-
-            Text(
-                message,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (error != null) Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-
-            OutlinedButton(
-                onClick = { checkRequest += 1 },
-                enabled = !isChecking && !isDownloading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                AnimatedContent(
-                    targetState = isChecking,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "update-check"
-                ) { checking ->
-                    Text(if (checking) "Đang kiểm tra…" else "Kiểm tra cập nhật")
+                if (error != null) Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    
+                OutlinedButton(
+                    onClick = { checkRequest += 1 },
+                    enabled = !isChecking && !isDownloading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AnimatedContent(
+                        targetState = isChecking,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "update-check"
+                    ) { checking ->
+                        Text(if (checking) "Đang kiểm tra…" else "Kiểm tra cập nhật")
+                    }
                 }
             }
         }
@@ -287,7 +294,6 @@ internal fun UpdateSettingsCard(activityContext: Context) {
 
 @Composable
 private fun MarkdownChangelog(markdown: String) {
-    val uriHandler = LocalUriHandler.current
     var inCodeBlock = false
     val codeLines = mutableListOf<String>()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -330,14 +336,9 @@ private fun MarkdownChangelog(markdown: String) {
                         if (bullet || ordered) {
                             Text(if (checkbox) if (checked) "☑" else "☐" else "•", color = MaterialTheme.colorScheme.primary)
                         }
-                        ClickableText(
+                        Text(
                             text = annotated,
-                            style = if (heading) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
-                            onClick = { offset ->
-                                annotated.getStringAnnotations("url", offset, offset).firstOrNull()?.item?.let { url ->
-                                    runCatching { uriHandler.openUri(url) }
-                                }
-                            }
+                            style = if (heading) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall
                         )
                     }
                 }
@@ -377,16 +378,32 @@ private fun parseInlineMarkdown(source: String): AnnotatedString = buildAnnotate
             token.startsWith("[") -> {
                 val label = token.substringAfter('[').substringBefore(']')
                 val url = token.substringAfter("](").removeSuffix(")")
-                if (android.net.Uri.parse(url).scheme == "https") {
-                    pushStringAnnotation("url", url)
-                    pushStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+                val uri = runCatching { java.net.URI(url) }.getOrNull()
+                if (uri != null &&
+                    uri.scheme.equals("https", ignoreCase = true) &&
+                    !uri.host.isNullOrBlank() &&
+                    uri.userInfo == null &&
+                    uri.port in listOf(-1, 443)
+                ) {
+                    withLink(
+                        LinkAnnotation.Url(
+                            url,
+                            TextLinkStyles(
+                                style = SpanStyle(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textDecoration = TextDecoration.Underline
+                                )
+                            )
+                        )
+                    ) {
+                        append(label)
+                    }
+                } else {
                     append(label)
-                    pop()
-                    pop()
-                } else append(label)
+                }
             }
             else -> {
-                pushStyle(SpanStyle(fontWeight = FontWeight.Medium))
+                pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
                 append(token.trim('*', '_'))
                 pop()
             }
