@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +59,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private enum class NexoraTab(val label: String, val symbol: String) {
+    Home("Home", "⌂"),
+    Library("Library", "▦"),
+    Tools("Tools", "⚒"),
+    Settings("Settings", "⚙")
+}
+
 private const val STORAGE_PREFS = "nexora_storage"
 private const val TREE_URI_KEY = "tree_uri"
 private const val TREE_FLAGS_KEY = "tree_flags"
@@ -70,6 +79,7 @@ fun NexoraApp() {
     val scope = rememberCoroutineScope()
 
     val operations = remember(context) { NexoraOperations(context) }
+    var selectedTab by remember { mutableStateOf(NexoraTab.Home) }
 
     var isLoading by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
@@ -606,20 +616,20 @@ fun NexoraApp() {
                     count
                 }
             }
-            restored.onSuccess { count ->
-                isConnected = true
-                rootEntryCount = count
-                storageMessage = null
-            }.onFailure {
-                clearGrant(context)
-                isConnected = false
-                storageMessage = "Folder access expired. Select the folder again."
+            restore    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar {
+                NexoraTab.values().forEach { tab ->
+                    NavigationBarItem(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        icon = { Text(tab.symbol) },
+                        label = { Text(tab.label) }
+                    )
+                }
             }
         }
-    }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
     ) { contentPadding ->
         Column(
             modifier = Modifier
@@ -630,110 +640,129 @@ fun NexoraApp() {
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Header()
-            SectionLabel("SETTINGS · UPDATE CHANNEL")
-            UpdateSettingsCard(activityContext)
-            HeroCard()
-            SectionLabel("GAME DETECTION")
-            BedrockCard(
-                status = bedrockStatus,
-                isChecking = isCheckingBedrock,
-                error = bedrockCheckError,
-                launchError = bedrockLaunchError,
-                onOpen = ::openBedrock,
-                onCheckAgain = { scope.launch { refreshBedrockStatus() } }
-            )
-            SectionLabel("WORLD LIBRARY")
-            BedrockWorldsCard(
-                isConnected = worldsFolderConnected,
-                isConnecting = isConnectingWorldsFolder,
-                isDisconnecting = isDisconnectingWorldsFolder,
-                isScanning = isScanningWorlds,
-                isBusy = isOperationRunning,
-                worlds = bedrockWorlds,
-                status = worldScanStatus,
-                folderError = worldsFolderError,
-                scanError = worldScanError,
-                onChooseFolder = { worldsFolderPicker.launch(null) },
-                onDisconnect = ::disconnectWorldsFolder,
-                onScan = ::scanBedrockWorlds,
-                onImportWorld = {
-                    worldImportPicker.launch(
-                        arrayOf("application/octet-stream", "application/zip", "application/x-zip-compressed")
+            when (selectedTab) {
+                NexoraTab.Home -> {
+                    HeroCard()
+                    SectionLabel("GAME DETECTION")
+                    BedrockCard(
+                        status = bedrockStatus,
+                        isChecking = isCheckingBedrock,
+                        error = bedrockCheckError,
+                        launchError = bedrockLaunchError,
+                        onOpen = ::openBedrock,
+                        onCheckAgain = { scope.launch { refreshBedrockStatus() } }
                     )
-                },
-                onExportWorld = { world ->
-                    pendingWorldExport = world
-                    worldExportPicker.launch(
-                        CreateDocumentRequest(
-                            displayName = BedrockWorldArchive.suggestedFileName(world.displayName),
-                            mimeType = "application/octet-stream"
-                        )
+                }
+                NexoraTab.Library -> {
+                    SectionLabel("WORLD LIBRARY")
+                    BedrockWorldsCard(
+                        isConnected = worldsFolderConnected,
+                        isConnecting = isConnectingWorldsFolder,
+                        isDisconnecting = isDisconnectingWorldsFolder,
+                        isScanning = isScanningWorlds,
+                        isBusy = isOperationRunning,
+                        worlds = bedrockWorlds,
+                        status = worldScanStatus,
+                        folderError = worldsFolderError,
+                        scanError = worldScanError,
+                        onChooseFolder = { worldsFolderPicker.launch(null) },
+                        onDisconnect = ::disconnectWorldsFolder,
+                        onScan = ::scanBedrockWorlds,
+                        onImportWorld = {
+                            worldImportPicker.launch(
+                                arrayOf("application/octet-stream", "application/zip", "application/x-zip-compressed")
+                            )
+                        },
+                        onExportWorld = { world ->
+                            pendingWorldExport = world
+                            worldExportPicker.launch(
+                                CreateDocumentRequest(
+                                    displayName = BedrockWorldArchive.suggestedFileName(world.displayName),
+                                    mimeType = "application/octet-stream"
+                                )
+                            )
+                        },
+                        onCancel = { activeWorldScanCancellation?.cancel() }
                     )
-                },
-                onCancel = { activeWorldScanCancellation?.cancel() }
-            )
-            SectionLabel("YOUR LIBRARY")
-            StorageCard(
-                isConnected = isConnected,
-                isLoading = isLoading,
-                isBusy = isOperationRunning,
-                rootEntryCount = rootEntryCount,
-                message = storageMessage,
-                onChooseFolder = { folderPicker.launch(null) },
-                onDisconnect = {
-                    scope.launch {
-                        isLoading = true
-                        withContext(Dispatchers.IO) {
-                            readGrant(context)?.let { (uri, flags) ->
-                                runCatching {
-                                    context.contentResolver.releasePersistableUriPermission(
-                                        android.net.Uri.parse(uri),
-                                        flags
-                                    )
+                    SectionLabel("YOUR LIBRARY STORAGE")
+                    StorageCard(
+                        isConnected = isConnected,
+                        isLoading = isLoading,
+                        isBusy = isOperationRunning,
+                        rootEntryCount = rootEntryCount,
+                        message = storageMessage,
+                        onChooseFolder = { folderPicker.launch(null) },
+                        onDisconnect = {
+                            scope.launch {
+                                isLoading = true
+                                withContext(Dispatchers.IO) {
+                                    readGrant(context)?.let { (uri, flags) ->
+                                        runCatching {
+                                            context.contentResolver.releasePersistableUriPermission(
+                                                android.net.Uri.parse(uri),
+                                                flags
+                                            )
+                                        }
+                                    }
+                                    clearGrant(context)
                                 }
+                                isConnected = false
+                                rootEntryCount = 0
+                                storageMessage = null
+                                isLoading = false
                             }
-                            clearGrant(context)
                         }
-                        isConnected = false
-                        rootEntryCount = 0
-                        storageMessage = null
-                        isLoading = false
-                    }
-                }
-            )
-            SectionLabel("PLATFORM CORE")
-            CoreCard(coreVersion)
-            OperationsCard(
-                isConnected = isConnected,
-                isBusy = isOperationRunning,
-                status = operationStatus,
-                result = operationResult,
-                error = operationError,
-                onCancel = {
-                    activeCancellation?.cancel()
-                    operationStatus = "Stopping after the current operation boundary…"
-                },
-                onInspectApk = {
-                    apkPicker.launch(
-                        arrayOf("application/vnd.android.package-archive", "application/octet-stream")
                     )
-                },
-                onCreateBackup = {
-                    backupPicker.launch(
-                        CreateDocumentRequest(
-                            displayName = "nexora-backup-${System.currentTimeMillis()}.zip"
-                        )
-                    )
-                },
-                onVerifyBackup = {
-                    verifyPicker.launch(arrayOf("application/zip", "application/octet-stream"))
-                },
-                onRestoreBackup = {
-                    restorePicker.launch(arrayOf("application/zip", "application/octet-stream"))
                 }
-            )
-            Text(
-                text = "Offline-first foundation • Minecraft files remain under your control.",
+                NexoraTab.Tools -> {
+                    SectionLabel("PLATFORM CORE")
+                    CoreCard(coreVersion)
+                    SectionLabel("BACKUP & PACKAGE TOOLS")
+                    OperationsCard(
+                        isConnected = isConnected,
+                        isBusy = isOperationRunning,
+                        status = operationStatus,
+                        result = operationResult,
+                        error = operationError,
+                        onCancel = {
+                            activeCancellation?.cancel()
+                            operationStatus = "Stopping after the current operation boundary…"
+                        },
+                        onInspectApk = {
+                            apkPicker.launch(
+                                arrayOf("application/vnd.android.package-archive", "application/octet-stream")
+                            )
+                        },
+                        onCreateBackup = {
+                            backupPicker.launch(
+                                CreateDocumentRequest(
+                                    displayName = "nexora-backup-${System.currentTimeMillis()}.zip"
+                                )
+                            )
+                        },
+                        onVerifyBackup = {
+                            verifyPicker.launch(arrayOf("application/zip", "application/octet-stream"))
+                        },
+                        onRestoreBackup = {
+                            restorePicker.launch(arrayOf("application/zip", "application/octet-stream"))
+                        }
+                    )
+                }
+                NexoraTab.Settings -> {
+                    SectionLabel("UPDATE CHANNEL")
+                    UpdateSettingsCard(activityContext)
+                    Text(
+                        text = "Offline-first foundation • Minecraft files remain under your control.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 12.dp)
+                    )
+                }
+            }
+        }
+    } foundation • Minecraft files remain under your control.",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
