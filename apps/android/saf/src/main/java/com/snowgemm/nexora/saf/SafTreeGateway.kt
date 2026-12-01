@@ -511,9 +511,9 @@ class SafTreeGateway(
                 DocumentsContract.Document.COLUMN_MIME_TYPE
             )
             val sizeIndex = result.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-            // COLUMN_FLAGS is required by SAF; tolerate non-conforming providers for read-only listing only.
-            // A missing value maps to no capabilities and never authorizes writes.
-            val flagsIndex = result.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+            val flagsIndex = result.getColumnIndexOrThrow(
+                DocumentsContract.Document.COLUMN_FLAGS
+            )
             val documents = ArrayList<SafDocument>(minOf(result.count, maxChildren))
 
             while (result.moveToNext()) {
@@ -536,11 +536,10 @@ class SafTreeGateway(
                 } else {
                     null
                 }
-                val flags = if (flagsIndex >= 0 && !result.isNull(flagsIndex)) {
-                    result.getInt(flagsIndex)
-                } else {
-                    0
+                if (result.isNull(flagsIndex)) {
+                    throw IOException("Document provider returned no document flags")
                 }
+                val flags = result.getInt(flagsIndex)
                 documents += SafDocument(
                     uri = DocumentsContract.buildDocumentUriUsingTree(grant.uri, documentId),
                     documentId = documentId,
