@@ -25,9 +25,17 @@ Implemented outside this library: Compose backup/verify/restore controls, `Nexor
 - A SAF URI is an opaque provider handle. It is never converted into a filesystem path or passed to path-based Rust APIs as though it were one.
 - Until a stream-native Core API exists, Kotlin stages content into Nexora's app-private cache using bounded streaming copies. The existing path-based Core APIs operate only on those private staging paths.
 - Large I/O and Rust calls run on a background worker. Compose must not perform file traversal, copying, ZIP work, or hashing on the main thread.
-- Do not request MANAGE_EXTERNAL_STORAGE for this workflow.
+- Keep SAF as the default storage path. Do not request `MANAGE_EXTERNAL_STORAGE` merely to simplify this SAF backup workflow.
+- A future optional All files access mode may be considered only if Nexora's shipped, user-facing file-management functionality genuinely requires broad shared-storage management and the distribution policy permits it. Explain the exact scope and limitations before sending the user to Special app access; never auto-enable it or block the app when declined.
+- `MANAGE_EXTERNAL_STORAGE` does not grant access to other apps' private `Android/data` directories or private internal data. Do not claim it unlocks Minecraft's private app data. Validate access against Android version and OEM behavior.
 
 ## 2. User-granted access
+
+### Optional All files access (not part of the current implementation)
+
+If a future Nexora release adds a genuine file-manager workflow that cannot be delivered effectively through SAF/MediaStore, evaluate `MANAGE_EXTERNAL_STORAGE` separately. It is a special app access, not a normal runtime permission dialog: explain why broad access is needed, open the system All files access settings page only after the user chooses it, and check `Environment.isExternalStorageManager()` on return. Keep the app fully usable with SAF if the user declines. Distribution through Google Play requires a qualifying core use case and policy declaration/review; approval is not guaranteed. The permission covers shared storage, not other apps' private data directories.
+
+
 
 ### Select a folder
 
