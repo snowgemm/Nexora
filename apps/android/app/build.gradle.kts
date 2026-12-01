@@ -1,4 +1,5 @@
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 plugins {
     id("com.android.application")
@@ -118,8 +119,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-
-import java.util.zip.ZipInputStream
 
 
 tasks.register("inspectReleaseCoroutineAgentOrigins") {
