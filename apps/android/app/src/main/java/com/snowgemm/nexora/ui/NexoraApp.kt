@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.snowgemm.nexora.NexoraOperations
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
+import com.snowgemm.nexora.packages.BedrockWorldArchive
 import com.snowgemm.nexora.packages.BedrockWorldScanner
 import com.snowgemm.nexora.packages.BedrockWorldSummary
 import com.snowgemm.nexora.core.NexoraNative
@@ -90,6 +91,7 @@ fun NexoraApp() {
     var isConnectingWorldsFolder by remember { mutableStateOf(false) }
     var worldsFolderError by remember { mutableStateOf<String?>(null) }
     var bedrockWorlds by remember { mutableStateOf<List<BedrockWorldSummary>>(emptyList()) }
+    var pendingWorldExport by remember { mutableStateOf<BedrockWorldSummary?>(null) }
     var isScanningWorlds by remember { mutableStateOf(false) }
     var worldScanStatus by remember { mutableStateOf<String?>(null) }
     var worldScanError by remember { mutableStateOf<String?>(null) }
@@ -104,6 +106,7 @@ fun NexoraApp() {
 
     fun startOperation(
         initialStatus: String,
+        onCompleted: ((String) -> Unit)? = null,
         action: (onStatus: (String) -> Unit, cancellationSignal: CancellationSignal) -> String
     ): Boolean {
         if (isOperationRunning) return false
@@ -123,6 +126,7 @@ fun NexoraApp() {
                 }
                 operationResult = summary
                 operationStatus = "Completed"
+                onCompleted?.invoke(summary)
             } catch (_: OperationCanceledException) {
                 operationStatus = "Operation cancelled"
             } catch (cancelled: CancellationException) {
@@ -186,6 +190,7 @@ fun NexoraApp() {
                             resolver = context.contentResolver,
                             selection = selection,
                             requireRead = true,
+                            requireWrite = true,
                             requireTree = true
                         )
                         try {
@@ -420,6 +425,60 @@ fun NexoraApp() {
         }
     }
 
+    val worldImportPicker = rememberLauncherForActivityResult(PickDocumentContract()) { selection ->
+        if (selection != null) {
+            val saved = readWorldsGrant(context)
+            if (saved == null) {
+                worldsFolderError = "Connect a writable Minecraft worlds folder before importing."
+            } else {
+                val destinationGrant = SafPersistedGrant(
+                    uriString = saved.first,
+                    modeFlags = saved.second,
+                    isTree = true
+                )
+                val started = startOperation(
+                    initialStatus = "Importing Bedrock world…",
+                    onCompleted = { scanBedrockWorlds() }
+                ) { onStatus, cancellationSignal ->
+                    operations.importBedrockWorld(
+                        selection = selection,
+                        destinationGrant = destinationGrant,
+                        onStatus = onStatus,
+                        cancellationSignal = cancellationSignal
+                    )
+                }
+                if (!started) operationError = "Another operation is already running."
+            }
+        }
+    }
+
+    val worldExportPicker = rememberLauncherForActivityResult(CreateDocumentContract()) { destination ->
+        val world = pendingWorldExport
+        pendingWorldExport = null
+        if (destination != null && world != null) {
+            val saved = readWorldsGrant(context)
+            if (saved == null) {
+                worldsFolderError = "The Minecraft worlds folder is no longer connected."
+            } else {
+                val worldsGrant = SafPersistedGrant(
+                    uriString = saved.first,
+                    modeFlags = saved.second,
+                    isTree = true
+                )
+                val started = startOperation("Exporting ${world.displayName}…") { onStatus, cancellationSignal ->
+                    operations.exportBedrockWorld(
+                        worldsGrant = worldsGrant,
+                        folderName = world.folderName,
+                        destination = destination,
+                        onStatus = onStatus,
+                        cancellationSignal = cancellationSignal
+                    )
+                }
+                if (!started) operationError = "Another operation is already running."
+            }
+        }
+    }
+
     fun disconnectWorldsFolder() {
         scope.launch {
             withContext(Dispatchers.IO) {
@@ -567,6 +626,20 @@ fun NexoraApp() {
                 onChooseFolder = { worldsFolderPicker.launch(null) },
                 onDisconnect = ::disconnectWorldsFolder,
                 onScan = ::scanBedrockWorlds,
+                onImportWorld = {
+                    worldImportPicker.launch(
+                        arrayOf("application/octet-stream", "application/zip", "application/x-zip-compressed")
+                    )
+                },
+                onExportWorld = { world ->
+                    pendingWorldExport = world
+                    worldExportPicker.launch(
+                        CreateDocumentRequest(
+                            displayName = BedrockWorldArchive.suggestedFileName(world.displayName),
+                            mimeType = "application/octet-stream"
+                        )
+                    )
+                },
                 onCancel = { activeWorldScanCancellation?.cancel() }
             )
             SectionLabel("YOUR LIBRARY")

@@ -108,7 +108,7 @@ class UpdateCenter(private val context: Context) {
         val destination = File(directory, update.fileName)
         val connection = openConnection(update.downloadUrl)
         try {
-            val announcedSize = connection.contentLengthLong
+            val announcedSize = connection.contentLength.toLong()
             if (announcedSize > 0 && announcedSize != update.sizeBytes) {
                 throw IOException("The APK size does not match the update manifest.")
             }

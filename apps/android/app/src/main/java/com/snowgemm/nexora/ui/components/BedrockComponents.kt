@@ -123,6 +123,8 @@ internal fun BedrockWorldsCard(
     onChooseFolder: () -> Unit,
     onDisconnect: () -> Unit,
     onScan: () -> Unit,
+    onImportWorld: () -> Unit,
+    onExportWorld: (BedrockWorldSummary) -> Unit,
     onCancel: () -> Unit
 ) {
     Card(
@@ -178,6 +180,13 @@ internal fun BedrockWorldsCard(
                 ) {
                     Text("Scan worlds")
                 }
+                OutlinedButton(
+                    onClick = onImportWorld,
+                    enabled = !isConnecting,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Import .mcworld")
+                }
             }
             if (isScanning) {
                 Row(
@@ -209,7 +218,7 @@ internal fun BedrockWorldsCard(
                 )
             }
             worlds.take(12).forEach { world ->
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = world.displayName,
                         style = MaterialTheme.typography.titleSmall,
@@ -234,6 +243,13 @@ internal fun BedrockWorldsCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    OutlinedButton(
+                        onClick = { onExportWorld(world) },
+                        enabled = isConnected && !isScanning,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Export .mcworld")
+                    }
                 }
             }
             if (worlds.size > 12) {
@@ -244,7 +260,7 @@ internal fun BedrockWorldsCard(
                 )
             }
             Text(
-                text = "Metadata-only scan: Nexora checks level.dat and db/, and reads levelname.txt with a 4 KiB limit. It does not open the world database or modify files. Android may block Android/data and private app folders.",
+                text = "Nexora validates and imports/exports .mcworld archives without changing the original world during export. Select the accessible minecraftWorlds folder. Android 11+ blocks SAF access to Android/data; worlds stored in Minecraft's private app storage must be exported from Minecraft first.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

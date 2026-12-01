@@ -16,12 +16,14 @@ import com.snowgemm.nexora.packages.ApkSplitSetValidator
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
 import com.snowgemm.nexora.packages.BedrockPackageMetadata
+import com.snowgemm.nexora.packages.BedrockWorldArchive
 import com.snowgemm.nexora.packages.BedrockWorldChild
 import com.snowgemm.nexora.packages.BedrockWorldScanReport
 import com.snowgemm.nexora.packages.BedrockWorldScanner
 import com.snowgemm.nexora.packages.BedrockWorldSummary
 import com.snowgemm.nexora.saf.SafDocument
 import com.snowgemm.nexora.saf.SafDocumentGateway
+import com.snowgemm.nexora.saf.PortableDocumentName
 import com.snowgemm.nexora.saf.SafImportLimits
 import com.snowgemm.nexora.saf.SafPersistedGrant
 import com.snowgemm.nexora.saf.SafPickerSelection
@@ -141,6 +143,158 @@ internal class NexoraOperations(context: Context) {
             }
         }
         return detector.detect()
+    }
+
+    fun importBedrockWorld(
+        selection: SafPickerSelection,
+        destinationGrant: SafPersistedGrant,
+        onStatus: (String) -> Unit,
+        cancellationSignal: CancellationSignal
+    ): String {
+        cancellationSignal.throwIfCanceled()
+        val transferProgress = ProgressThrottle()
+        val workspaceFile = SafDocumentGateway(applicationContext).importDocumentToWorkspace(
+            selection = selection,
+            displayName = "world.mcworld",
+            maxBytes = BedrockWorldArchive.MAX_ARCHIVE_BYTES,
+            cancellationSignal = cancellationSignal,
+            onProgress = { bytes ->
+                if (transferProgress.shouldReport(bytes)) {
+                    onStatus("Importing .mcworld archive: ${formatBytes(bytes)}")
+                }
+            }
+        )
+        val stagingParent = workspaceFile.file.parentFile ?: run {
+            workspaceFile.close()
+            throw IOException("Private world staging directory is missing.")
+        }
+        val extractedWorld = File(stagingParent, "extracted-world-${UUID.randomUUID()}")
+        try {
+            onStatus("Inspecting .mcworld structure with Rust Core…")
+            cancellationSignal.throwIfCanceled()
+            val inspection = NexoraNative.inspectWorldArchive(workspaceFile.file)
+            if (!inspection.hasLevelDat || !inspection.hasDatabaseFiles) {
+                throw IOException("This archive is not a Bedrock world. Root level.dat and db/ files are required.")
+            }
+            requireAdditionalSpace(stagingParent, inspection.totalSizeBytes)
+            cancellationSignal.throwIfCanceled()
+
+            onStatus("Extracting ${inspection.fileCount} validated file(s)…")
+            val extraction = NexoraNative.extractWorldArchive(workspaceFile.file, extractedWorld)
+            if (extraction.fileCount != inspection.fileCount ||
+                extraction.directoryCount != inspection.directoryCount ||
+                extraction.totalSizeBytes != inspection.totalSizeBytes
+            ) {
+                throw IOException("The extracted world does not match its inspected archive metadata.")
+            }
+            BedrockWorldArchive.validateWorldDirectory(extractedWorld)
+
+            val worldName = BedrockWorldArchive.readWorldDisplayName(extractedWorld, "Imported World")
+            val destinationGateway = SafTreeGateway(applicationContext, destinationGrant)
+            val existingChildren = destinationGateway.listChildren(
+                maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES
+            )
+            val destinationName = BedrockWorldArchive.uniqueFolderName(
+                worldName,
+                existingChildren.filter { it.isDirectory }.map { it.displayName }
+            )
+
+            onStatus("Copying the world into the selected Minecraft worlds folder…")
+            val exportProgress = ProgressThrottle()
+            val exported = destinationGateway.exportWorkspaceToNewChild(
+                sourceDirectory = extractedWorld,
+                displayName = destinationName,
+                limits = SafImportLimits(),
+                cancellationSignal = cancellationSignal,
+                onProgress = { progress ->
+                    if (exportProgress.shouldReport(progress.totalBytesCopied, progress.filesCompleted)) {
+                        onStatus(
+                            "Importing world: ${progress.filesCompleted} files • " +
+                                "${formatBytes(progress.totalBytesCopied)} • ${progress.currentRelativePath}"
+                        )
+                    }
+                }
+            )
+            return "Imported '$worldName' into '${exported.displayName}': " +
+                "${extraction.fileCount} files, ${formatBytes(extraction.totalSizeBytes)}."
+        } finally {
+            extractedWorld.deleteRecursively()
+            workspaceFile.close()
+        }
+    }
+
+    fun exportBedrockWorld(
+        worldsGrant: SafPersistedGrant,
+        folderName: String,
+        destination: SafPickerSelection,
+        onStatus: (String) -> Unit,
+        cancellationSignal: CancellationSignal
+    ): String {
+        cancellationSignal.throwIfCanceled()
+        val safeFolderName = PortableDocumentName.validateSegment(folderName)
+        val gateway = SafTreeGateway(applicationContext, worldsGrant)
+        val children = gateway.listChildren(maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES)
+        val child = children.firstOrNull {
+            it.isDirectory && !it.isVirtualDocument && it.displayName == safeFolderName
+        } ?: throw IOException("The selected world folder is no longer available.")
+
+        val importProgress = ProgressThrottle()
+        val snapshot = gateway.importChildDirectoryToWorkspace(
+            child = child,
+            limits = SafImportLimits(),
+            cancellationSignal = cancellationSignal,
+            onProgress = { progress ->
+                if (importProgress.shouldReport(progress.totalBytesCopied, progress.filesCompleted)) {
+                    onStatus(
+                        "Staging world: ${progress.filesCompleted} files • " +
+                            "${formatBytes(progress.totalBytesCopied)} • ${progress.currentRelativePath}"
+                    )
+                }
+            }
+        )
+        val archiveParent = snapshot.directory.parentFile ?: run {
+            snapshot.close()
+            throw IOException("Private archive staging directory is missing.")
+        }
+        val archiveFile = File(archiveParent, "world-${UUID.randomUUID()}.mcworld")
+        try {
+            BedrockWorldArchive.validateWorldDirectory(snapshot.directory)
+            requireAdditionalSpace(archiveParent, snapshot.report.totalBytes)
+            onStatus("Building a portable .mcworld archive…")
+            val packProgress = ProgressThrottle()
+            val archive = BedrockWorldArchive.createArchive(
+                sourceDirectory = snapshot.directory,
+                destination = archiveFile,
+                cancellationSignal = cancellationSignal,
+                onProgress = { files, bytes, path ->
+                    if (packProgress.shouldReport(bytes, files)) {
+                        onStatus("Packing world: $files files • ${formatBytes(bytes)} • $path")
+                    }
+                }
+            )
+            cancellationSignal.throwIfCanceled()
+
+            onStatus("Writing .mcworld file to the selected destination…")
+            val exportProgress = ProgressThrottle()
+            val exported = SafDocumentGateway(applicationContext).exportFileToDocument(
+                sourceFile = archiveFile,
+                selection = destination,
+                displayName = BedrockWorldArchive.suggestedFileName(safeFolderName),
+                maxBytes = BedrockWorldArchive.MAX_ARCHIVE_BYTES,
+                cancellationSignal = cancellationSignal,
+                onProgress = { bytes ->
+                    if (exportProgress.shouldReport(bytes)) {
+                        onStatus("Writing .mcworld: ${formatBytes(bytes)}")
+                    }
+                }
+            )
+            return "Exported '${exported.displayName}': ${archive.fileCount} files, " +
+                "${formatBytes(archive.totalSizeBytes)} uncompressed, " +
+                "${formatBytes(archive.archiveSizeBytes)} archive."
+        } finally {
+            archiveFile.delete()
+            snapshot.close()
+        }
     }
 
     fun scanBedrockWorlds(

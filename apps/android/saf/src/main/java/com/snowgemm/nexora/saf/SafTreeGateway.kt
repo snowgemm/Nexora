@@ -116,6 +116,58 @@ class SafTreeGateway(
 
 
     /**
+     * Copies one previously discovered direct child directory into a private workspace.
+     * The caller must obtain the child from this gateway's listChildren() result.
+     */
+    fun importChildDirectoryToWorkspace(
+        child: SafDocument,
+        limits: SafImportLimits = SafImportLimits(),
+        cancellationSignal: CancellationSignal? = null,
+        onProgress: ((SafTransferProgress) -> Unit)? = null
+    ): SafWorkspaceSnapshot {
+        requireReadAccess()
+        limits.validate()
+        cancellationSignal?.throwIfCanceled()
+        if (!child.isDirectory || child.isVirtualDocument) {
+            throw IOException("The selected Bedrock world is not a readable directory.")
+        }
+        requireSameTree(child.uri)
+        val childId = DocumentsContract.getDocumentId(child.uri)
+        if (child.documentId != childId) {
+            throw IllegalArgumentException("The selected SAF document identity changed.")
+        }
+        val known = synchronized(knownDocumentIdsLock) { childId in knownDocumentIds }
+        if (!known) {
+            throw IllegalArgumentException("The selected directory was not discovered in this SAF tree.")
+        }
+
+        val workspace = createWorkspace()
+        val state = ImportState(limits, cancellationSignal, onProgress)
+        val rootId = DocumentsContract.getTreeDocumentId(grant.uri)
+        try {
+            ensureFreeSpace(workspace, limits.minFreeSpaceBytes)
+            cancellationSignal?.throwIfCanceled()
+            copyDirectory(
+                parentDocumentId = childId,
+                destinationDirectory = workspace,
+                rootDirectory = workspace,
+                pathSegments = emptyList(),
+                ancestorIds = setOf(rootId, childId),
+                depth = 0,
+                state = state
+            )
+            cancellationSignal?.throwIfCanceled()
+            return SafWorkspaceSnapshot(
+                directory = workspace,
+                report = SafImportReport(state.filesCompleted, state.totalBytesCopied)
+            )
+        } catch (failure: Exception) {
+            workspace.deleteRecursively()
+            throw failure
+        }
+    }
+
+    /**
      * Restores a private workspace into a newly-created child directory in this SAF tree.
      *
      * SAF providers do not offer a transaction across multiple documents. If a write fails,

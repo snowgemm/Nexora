@@ -11,10 +11,11 @@ use jni::errors::{Result as JniResult, ThrowRuntimeExAndDefault};
 use jni::objects::{JObject, JString};
 use jni::strings::JNIString;
 use nexora_core::{
-    BackupLimits, RestoreEntryDisposition, create_backup, plan_restore, restore_backup,
-    verify_backup,
+    ArchiveEntryKind, ArchiveLimits, BackupLimits, RestoreEntryDisposition,
+    create_backup, extract_zip, inspect_zip, plan_restore, restore_backup, verify_backup,
 };
 use serde_json::{Value, json};
+use std::fs::File;
 use std::path::Path;
 
 const CORE_VERSION: &str = concat!("Nexora Core ", env!("CARGO_PKG_VERSION"));
@@ -30,6 +31,16 @@ fn success_response(data: Value) -> String {
 
 fn error_response(error: impl std::fmt::Display) -> String {
     json!({"ok": false, "error": error.to_string()}).to_string()
+}
+
+fn world_archive_limits() -> ArchiveLimits {
+    ArchiveLimits {
+        max_archive_bytes: 1024 * 1024 * 1024,
+        max_central_directory_bytes: 64 * 1024 * 1024,
+        max_entries: 50_000,
+        max_entry_uncompressed_bytes: 1024 * 1024 * 1024,
+        max_total_uncompressed_bytes: 3 * 1024 * 1024 * 1024,
+    }
 }
 
 fn create_backup_response(source: &Path, destination: &Path) -> String {
@@ -52,6 +63,48 @@ fn verify_backup_response(archive: &Path) -> String {
             "totalSizeBytes": report.total_size_bytes,
             "createdAtMs": report.created_at_ms,
             "formatVersion": report.format_version
+        })),
+        Err(error) => error_response(error),
+    }
+}
+
+fn inspect_world_archive_response(archive_path: &Path) -> String {
+    let file = match File::open(archive_path) {
+        Ok(file) => file,
+        Err(error) => return error_response(error),
+    };
+    match inspect_zip(file, &world_archive_limits()) {
+        Ok(report) => {
+            let has_level_dat = report.entries.iter().any(|entry| {
+                entry.kind == ArchiveEntryKind::File && entry.path.as_str() == "level.dat"
+            });
+            let has_database_files = report.entries.iter().any(|entry| {
+                entry.kind == ArchiveEntryKind::File && entry.path.as_str().starts_with("db/")
+            });
+            success_response(json!({
+                "archiveSizeBytes": report.archive_size_bytes,
+                "fileCount": report.file_count,
+                "directoryCount": report.directory_count,
+                "totalSizeBytes": report.total_uncompressed_bytes,
+                "hasLevelDat": has_level_dat,
+                "hasDatabaseFiles": has_database_files
+            }))
+        }
+        Err(error) => error_response(error),
+    }
+}
+
+fn extract_world_archive_response(archive_path: &Path, destination: &Path) -> String {
+    let file = match File::open(archive_path) {
+        Ok(file) => file,
+        Err(error) => return error_response(error),
+    };
+    match extract_zip(file, destination, &world_archive_limits()) {
+        Ok(report) => success_response(json!({
+            "fileCount": report.file_count,
+            "directoryCount": report.directory_count,
+            "totalSizeBytes": report.total_uncompressed_bytes,
+            "destination": report.destination.to_string_lossy()
         })),
         Err(error) => error_response(error),
     }
@@ -202,11 +255,46 @@ pub fn native_restore_backup<'local>(
         .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+#[allow(unsafe_code)]
+#[jni::jni_mangle("com.snowgemm.nexora.core.NexoraNative", "nativeInspectWorldArchive")]
+pub fn native_inspect_world_archive<'local>(
+    mut unowned_env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    archive_path: JString<'local>,
+) -> JString<'local> {
+    unowned_env
+        .with_env(|env| -> JniResult<_> {
+            let archive = archive_path.try_to_string(env)?;
+            JString::from_str(env, inspect_world_archive_response(Path::new(&archive)))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[allow(unsafe_code)]
+#[jni::jni_mangle("com.snowgemm.nexora.core.NexoraNative", "nativeExtractWorldArchive")]
+pub fn native_extract_world_archive<'local>(
+    mut unowned_env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    archive_path: JString<'local>,
+    destination_directory: JString<'local>,
+) -> JString<'local> {
+    unowned_env
+        .with_env(|env| -> JniResult<_> {
+            let archive = archive_path.try_to_string(env)?;
+            let destination = destination_directory.try_to_string(env)?;
+            JString::from_str(
+                env,
+                extract_world_archive_response(Path::new(&archive), Path::new(&destination)),
+            )
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        create_backup_response, plan_restore_response, restore_backup_response,
-        validate_archive_path, verify_backup_response,
+        create_backup_response, inspect_world_archive_response, plan_restore_response,
+        restore_backup_response, validate_archive_path, verify_backup_response,
     };
     use serde_json::Value;
     use std::fs;
@@ -286,6 +374,17 @@ mod tests {
             fs::read(destination.join("world.dat")).unwrap(),
             b"keep-data"
         );
+    }
+
+    #[test]
+    fn rejects_non_zip_world_archives_during_preflight() {
+        let temporary = tempfile::tempdir().unwrap();
+        let invalid = temporary.path().join("not-a-world.mcworld");
+        fs::write(&invalid, b"not a zip").unwrap();
+        let response = inspect_world_archive_response(&invalid);
+        let value: Value = serde_json::from_str(&response).unwrap();
+        assert!(!value["ok"].as_bool().unwrap());
+        assert!(value["error"].as_str().is_some_and(|message| message.contains("ZIP")));
     }
 
     #[test]

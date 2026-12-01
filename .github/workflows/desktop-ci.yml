@@ -251,7 +251,8 @@ jobs:
           try {
             $Imported = Import-PfxCertificate -FilePath $PfxPath -CertStoreLocation "Cert:\CurrentUser\My" -Password $Password
           } catch {
-            throw "Windows could not open the PFX. Check its Base64 contents and matching password."
+            $ImportError = $_.Exception.Message
+            throw "Windows could not import the signing PFX into CurrentUser\\My: $ImportError"
           }
           $Certificate = $Imported | Where-Object { $_.HasPrivateKey } | Select-Object -First 1
           if ($null -eq $Certificate) { throw "PFX contains no usable private-key certificate." }
@@ -296,7 +297,11 @@ jobs:
           install -d -m 700 "$GNUPGHOME"
           printf '%s\n' "$LINUX_GPG_PRIVATE_KEY" | gpg --batch --import
           FINGERPRINT="7CD277203128BA84A417EEC1FA1FB5BB121E1B8F5"
-          gpg --batch --with-colons --list-secret-keys "$FINGERPRINT" | grep -q "^fpr:::::::::$FINGERPRINT:"
+          SECRET_FINGERPRINT="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print toupper($10); exit }')"
+          if [[ "$SECRET_FINGERPRINT" != "$FINGERPRINT" ]]; then
+            echo "::error::Imported Linux GPG secret-key fingerprint does not match the configured Nexora signing key."
+            exit 1
+          fi
           gpg --armor --export "$FINGERPRINT" > "$GITHUB_WORKSPACE/dist/Nexora/Nexora-Linux-Signing-Public-Key.asc"
 
           mapfile -d '' -t PACKAGES < <(find "$GITHUB_WORKSPACE/dist/Nexora/Nightly/Linux" "$GITHUB_WORKSPACE/dist/Nexora/Stable/Linux" -type f \( -name '*.deb' -o -name '*.AppImage' \) -print0)

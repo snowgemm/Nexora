@@ -35,6 +35,21 @@ data class NativeRestoreReceipt(
     val createdAtMs: Long
 )
 
+internal data class NativeWorldArchiveInspection(
+    val archiveSizeBytes: Long,
+    val fileCount: Int,
+    val directoryCount: Int,
+    val totalSizeBytes: Long,
+    val hasLevelDat: Boolean,
+    val hasDatabaseFiles: Boolean
+)
+
+internal data class NativeWorldArchiveExtraction(
+    val fileCount: Int,
+    val directoryCount: Int,
+    val totalSizeBytes: Long
+)
+
 /**
  * Synchronous JNI facade. Every file operation must be called from Dispatchers.IO.
  * Core backup/restore is not interruptible while a native call is running.
@@ -104,6 +119,29 @@ internal object NexoraNative {
         )
     }
 
+    fun inspectWorldArchive(archive: File): NativeWorldArchiveInspection {
+        val data = invokeNative { nativeInspectWorldArchive(archive.absolutePath) }
+        return NativeWorldArchiveInspection(
+            archiveSizeBytes = data.getLong("archiveSizeBytes"),
+            fileCount = data.getInt("fileCount"),
+            directoryCount = data.getInt("directoryCount"),
+            totalSizeBytes = data.getLong("totalSizeBytes"),
+            hasLevelDat = data.getBoolean("hasLevelDat"),
+            hasDatabaseFiles = data.getBoolean("hasDatabaseFiles")
+        )
+    }
+
+    fun extractWorldArchive(archive: File, destination: File): NativeWorldArchiveExtraction {
+        val data = invokeNative {
+            nativeExtractWorldArchive(archive.absolutePath, destination.absolutePath)
+        }
+        return NativeWorldArchiveExtraction(
+            fileCount = data.getInt("fileCount"),
+            directoryCount = data.getInt("directoryCount"),
+            totalSizeBytes = data.getLong("totalSizeBytes")
+        )
+    }
+
     private fun requireNativeLibrary() {
         val failure = libraryLoad.exceptionOrNull()
         if (failure != null) {
@@ -143,4 +181,6 @@ internal object NexoraNative {
     private external fun nativeVerifyBackup(archivePath: String): String
     private external fun nativePlanRestore(archivePath: String, destinationDirectory: String): String
     private external fun nativeRestoreBackup(archivePath: String, destinationDirectory: String): String
+    private external fun nativeInspectWorldArchive(archivePath: String): String
+    private external fun nativeExtractWorldArchive(archivePath: String, destinationDirectory: String): String
 }
