@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -138,6 +139,7 @@ internal fun BedrockWorldsCard(
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var sortDescending by rememberSaveable { mutableStateOf(false) }
+    var showStorageAccessHelp by rememberSaveable { mutableStateOf(false) }
     val filteredWorlds = BedrockWorldScanner.searchAndSort(
         worlds = worlds,
         query = searchQuery,
@@ -307,10 +309,42 @@ internal fun BedrockWorldsCard(
                 )
             }
             Text(
-                text = "Nexora validates and imports/exports .mcworld archives without changing the original world during export. Select the accessible minecraftWorlds folder. Android 11+ blocks SAF access to Android/data; worlds stored in Minecraft's private app storage must be exported from Minecraft first.",
+                text = "Nexora validates .mcworld archives and never changes the source world during export. Choose a worlds folder that the system picker allows.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Text(
+                text = "Android 11+ (API 30+) hides Android/data and Android/obb in the system folder picker. This is an Android restriction, not a missing Nexora permission.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = { showStorageAccessHelp = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Why can't I choose Android/data?")
+            }
+            if (showStorageAccessHelp) {
+                AlertDialog(
+                    onDismissRequest = { showStorageAccessHelp = false },
+                    title = { Text("Android protects app-specific folders") },
+                    text = {
+                        Text(
+                            "Since Android 11 (API 30), the system folder picker cannot grant access to Android/data or Android/obb. " +
+                                "All files access does not unlock another app's app-specific folder. Shizuku is a separate, optional " +
+                                "integration and does not guarantee the same file capabilities on every device.\n\n" +
+                                "When Minecraft stores a world in its private app storage, use Minecraft's world export option " +
+                                "when available to create a .mcworld archive. Then import that archive into a destination folder " +
+                                "that is accessible to both Nexora and Minecraft."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showStorageAccessHelp = false }) {
+                            Text("Got it")
+                        }
+                    }
+                )
+            }
         }
     }
 }

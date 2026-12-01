@@ -152,7 +152,7 @@ internal fun StorageCard(
                 text = when {
                     isLoading -> "Checking the selected folder…"
                     isConnected -> "$rootEntryCount items in the selected folder"
-                    else -> "Choose a folder that you can access. Nexora stores only the permission you grant."
+                    else -> "Choose a folder Nexora can access. This grant is limited to that folder; it does not expose Minecraft’s Android/data directory."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
