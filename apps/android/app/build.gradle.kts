@@ -70,6 +70,13 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        resources {
+            // Kotlin documents this debugger-only resource as unnecessary at Android runtime.
+            excludes += "DebugProbesKt.bin"
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
