@@ -155,7 +155,13 @@ tasks.register("inspectReleaseCoroutineAgentOrigins") {
         ).forEach { configurationName ->
             val configuration = configurations.getByName(configurationName)
             val matches = mutableListOf<String>()
-            val artifacts = configuration.incoming.artifacts.artifacts
+            // Ignore project modules here: the SAF project has no external artifact coordinate
+            // and can make Gradle's variant resolver ambiguous for flavored runtime classpaths.
+            val artifacts = configuration.incoming.artifactView {
+                componentFilter {
+                    it is org.gradle.api.artifacts.component.ModuleComponentIdentifier
+                }
+            }.artifacts.artifacts
 
             artifacts.forEach { artifact ->
                 val file = artifact.file
