@@ -132,7 +132,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Enable GitHub Pages and verify the public download site deployment.
 - [x] Audit LeviLauncher-Android Apache-2.0 source modules; reviewed archive extraction, filesystem assumptions and package manager coupling. No unsafe module was copied.
 - [x] Add accessible world-library search/sort.
-- [ ] Build first-run onboarding for game detection, SAF access and first backup.
+- [x] Add a dismissible first-run setup guide for Bedrock detection, worlds-folder SAF access and first backup setup; allow reopening it from Settings.
+- [ ] Validate first-run SAF picker flows and persisted-grant recovery on Android devices.
 - [x] Explain the Android 11+ SAF restriction for `Android/data` and `Android/obb` directly in the Bedrock worlds UI.
 - [x] Document storage-provider boundaries for SAF, optional shared-storage access, and Shizuku.
 - [ ] Evaluate optional Shizuku only for legitimate device-level operations that do not access another application's protected app-specific data; not part of the Storage provider design.

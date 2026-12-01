@@ -66,6 +66,7 @@ import com.snowgemm.nexora.ui.components.BedrockWorldsCard
 import com.snowgemm.nexora.ui.components.CoreCard
 import com.snowgemm.nexora.ui.components.Header
 import com.snowgemm.nexora.ui.components.HeroCard
+import com.snowgemm.nexora.ui.components.FirstRunSetupCard
 import com.snowgemm.nexora.ui.components.OperationsCard
 import com.snowgemm.nexora.ui.components.SectionLabel
 import com.snowgemm.nexora.ui.components.StorageCard
@@ -87,6 +88,7 @@ private const val TREE_URI_KEY = "tree_uri"
 private const val TREE_FLAGS_KEY = "tree_flags"
 private const val WORLDS_TREE_URI_KEY = "bedrock_worlds_tree_uri"
 private const val WORLDS_TREE_FLAGS_KEY = "bedrock_worlds_tree_flags"
+private const val SETUP_GUIDE_DISMISSED_KEY = "setup_guide_dismissed"
 
 @Composable
 internal fun NexoraApp(
@@ -99,6 +101,13 @@ internal fun NexoraApp(
 
     val operations = remember(context) { NexoraOperations(context) }
     var selectedTab by remember { mutableStateOf(NexoraTab.Home) }
+    var showSetupGuide by remember(context) {
+        mutableStateOf(
+            !isSetupGuideDismissed(context) &&
+                readGrant(context) == null &&
+                readWorldsGrant(context) == null
+        )
+    }
 
     var isLoading by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
@@ -752,6 +761,42 @@ internal fun NexoraApp(
                         onOpen = ::openBedrock,
                         onCheckAgain = { scope.launch { refreshBedrockStatus() } }
                     )
+                    if (showSetupGuide) {
+                        val installedBedrock = bedrockStatus as? BedrockInstallationStatus.Installed
+                        FirstRunSetupCard(
+                            progress = SetupGuideProgress(
+                                gameDetectionChecked = bedrockStatus != null,
+                                worldsFolderConnected = worldsFolderConnected,
+                                backupSourceConnected = isConnected
+                            ),
+                            minecraftStatus = when {
+                                isCheckingBedrock -> "Checking Minecraft…"
+                                installedBedrock != null -> {
+                                    "Installed · v${installedBedrock.metadata.versionName ?: "unknown"}"
+                                }
+                                bedrockStatus == BedrockInstallationStatus.NotDetected -> "Not detected on this device"
+                                bedrockCheckError != null -> "Could not check"
+                                else -> "Not checked yet"
+                            },
+                            isCheckingMinecraft = isCheckingBedrock,
+                            isBusy = isLoading || isConnectingWorldsFolder ||
+                                isDisconnectingWorldsFolder || isScanningWorlds || isOperationRunning,
+                            onCheckMinecraft = { scope.launch { refreshBedrockStatus() } },
+                            onChooseWorldsFolder = { worldsFolderPicker.launch(null) },
+                            onChooseBackupSource = { folderPicker.launch(null) },
+                            onCreateFirstBackup = {
+                                backupPicker.launch(
+                                    CreateDocumentRequest(
+                                        displayName = "nexora-first-backup-${System.currentTimeMillis()}.zip"
+                                    )
+                                )
+                            },
+                            onDismiss = {
+                                setSetupGuideDismissed(context, true)
+                                showSetupGuide = false
+                            }
+                        )
+                    }
                 }
                 NexoraTab.Library -> {
                     SectionLabel("WORLD LIBRARY")
@@ -880,6 +925,18 @@ internal fun NexoraApp(
                     )
                 }
                 NexoraTab.Settings -> {
+                    SectionLabel("FIRST-RUN SETUP")
+                    Text(
+                        text = "Review Minecraft detection, SAF folder access and your first backup setup.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = {
+                        selectedTab = NexoraTab.Home
+                        showSetupGuide = true
+                    }) {
+                        Text("Open setup guide")
+                    }
                     SectionLabel("UPDATE CHANNEL")
                     Text(
                         text = "Offline-first foundation • Minecraft files remain under your control.",
@@ -953,5 +1010,16 @@ private fun clearWorldsGrant(context: Context) {
         .edit()
         .remove(WORLDS_TREE_URI_KEY)
         .remove(WORLDS_TREE_FLAGS_KEY)
+        .apply()
+}
+
+private fun isSetupGuideDismissed(context: Context): Boolean =
+    context.getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
+        .getBoolean(SETUP_GUIDE_DISMISSED_KEY, false)
+
+private fun setSetupGuideDismissed(context: Context, dismissed: Boolean) {
+    context.getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(SETUP_GUIDE_DISMISSED_KEY, dismissed)
         .apply()
 }

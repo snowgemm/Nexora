@@ -13,7 +13,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.snowgemm.nexora.R
+import com.snowgemm.nexora.ui.SetupGuideProgress
 
 @Composable
 internal fun Header() {
@@ -382,3 +385,168 @@ internal fun OperationsCard(
         }
     }
 }
+
+@Composable
+internal fun FirstRunSetupCard(
+    progress: SetupGuideProgress,
+    minecraftStatus: String,
+    isCheckingMinecraft: Boolean,
+    isBusy: Boolean,
+    onCheckMinecraft: () -> Unit,
+    onChooseWorldsFolder: () -> Unit,
+    onChooseBackupSource: () -> Unit,
+    onCreateFirstBackup: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "First-run setup",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${progress.completedSteps} of ${progress.totalSteps} setup steps complete",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = "${(progress.fraction * 100).toInt()}%",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            LinearProgressIndicator(
+                progress = { progress.fraction },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            SetupGuideStep(
+                title = "Minecraft Bedrock",
+                detail = minecraftStatus,
+                action = if (progress.gameDetectionChecked) "Check again" else "Check now",
+                isComplete = progress.gameDetectionChecked,
+                completedLabel = "CHECKED",
+                enabled = !isBusy && !isCheckingMinecraft,
+                onClick = onCheckMinecraft
+            )
+            SetupGuideStep(
+                title = "World library folder",
+                detail = if (progress.worldsFolderConnected) {
+                    "A user-selected folder is connected."
+                } else {
+                    "Choose the folder that directly contains your Bedrock world folders."
+                },
+                action = if (progress.worldsFolderConnected) "Change" else "Choose",
+                isComplete = progress.worldsFolderConnected,
+                completedLabel = "CONNECTED",
+                enabled = !isBusy,
+                onClick = onChooseWorldsFolder
+            )
+            SetupGuideStep(
+                title = "Backup source folder",
+                detail = if (progress.backupSourceConnected) {
+                    "A readable source folder is connected."
+                } else {
+                    "Choose a folder whose contents you want Nexora to back up."
+                },
+                action = if (progress.backupSourceConnected) "Change" else "Choose",
+                isComplete = progress.backupSourceConnected,
+                completedLabel = "CONNECTED",
+                enabled = !isBusy,
+                onClick = onChooseBackupSource
+            )
+
+            if (progress.backupSourceConnected) {
+                Button(
+                    onClick = onCreateFirstBackup,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Create first backup")
+                }
+            }
+            Text(
+                text = "Access is limited to the folders you select. Android/data and Android/obb remain restricted; Nexora does not bypass Android storage rules.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text("Hide setup guide")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupGuideStep(
+    title: String,
+    detail: String,
+    action: String,
+    isComplete: Boolean,
+    completedLabel: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = if (isComplete) completedLabel else "SETUP NEEDED",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isComplete) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled
+        ) {
+            Text(action)
+        }
+    }
+}
+
