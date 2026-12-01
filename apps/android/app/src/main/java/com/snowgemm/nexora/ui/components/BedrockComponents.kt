@@ -331,8 +331,7 @@ internal fun BedrockWorldsCard(
                     text = {
                         Text(
                             "Since Android 11 (API 30), the system folder picker cannot grant access to Android/data or Android/obb. " +
-                                "All files access does not unlock another app's app-specific folder. Shizuku is a separate, optional " +
-                                "integration and does not guarantee the same file capabilities on every device.\n\n" +
+                                "All files access does not unlock another app's app-specific folder.\n\n" +
                                 "When Minecraft stores a world in its private app storage, use Minecraft's world export option " +
                                 "when available to create a .mcworld archive. Then import that archive into a destination folder " +
                                 "that is accessible to both Nexora and Minecraft."

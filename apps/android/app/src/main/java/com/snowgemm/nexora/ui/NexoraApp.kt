@@ -61,9 +61,6 @@ import com.snowgemm.nexora.ui.components.OperationsCard
 import com.snowgemm.nexora.ui.components.SectionLabel
 import com.snowgemm.nexora.ui.components.StorageCard
 import com.snowgemm.nexora.ui.components.UpdateSettingsCard
-import com.snowgemm.nexora.storage.shizuku.ShizukuStorageProbeController
-import com.snowgemm.nexora.ui.components.ShizukuStorageCard
-import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,8 +86,6 @@ fun NexoraApp() {
     val scope = rememberCoroutineScope()
 
     val operations = remember(context) { NexoraOperations(context) }
-    val shizukuProbe = remember(context) { ShizukuStorageProbeController(context) }
-    val shizukuState by shizukuProbe.state.collectAsState()
     var selectedTab by remember { mutableStateOf(NexoraTab.Home) }
 
     var isLoading by remember { mutableStateOf(false) }
@@ -125,11 +120,6 @@ fun NexoraApp() {
             activeCancellation?.cancel()
             activeWorldScanCancellation?.cancel()
         }
-    }
-
-    DisposableEffect(shizukuProbe) {
-        shizukuProbe.register()
-        onDispose { shizukuProbe.dispose() }
     }
 
     fun startOperation(
@@ -818,15 +808,6 @@ fun NexoraApp() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp, bottom = 12.dp)
-                    )
-                    SectionLabel("ADVANCED STORAGE")
-                    ShizukuStorageCard(
-                        state = shizukuState,
-                        onRefresh = shizukuProbe::refresh,
-                        onRequestPermission = shizukuProbe::requestPermission,
-                        onConfirmPermissionRationale = shizukuProbe::confirmPermissionRationale,
-                        onDismissPermissionRationale = shizukuProbe::dismissPermissionRationale,
-                        onProbe = shizukuProbe::probeMinecraftWorlds
                     )
                 }
             }
