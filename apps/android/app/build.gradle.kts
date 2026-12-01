@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -114,4 +116,81 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+}
+
+
+tasks.register("inspectReleaseCoroutineAgentOrigins") {
+    doLast {
+        val targetPrefix = "kotlinx/coroutines/debug/"
+        val targetClasses = setOf(
+            "kotlinx/coroutines/debug/AgentPremain.class",
+            "kotlinx/coroutines/debug/internal/AgentInstallationType.class",
+            "kotlinx/coroutines/debug/internal/DebugProbesImpl.class",
+            "net/bytebuddy/agent/ByteBuddyAgent.class",
+            "com/sun/jna/Native.class"
+        )
+
+        fun scanJar(jarFile: File, owner: String, matches: MutableList<String>) {
+            if (!jarFile.isFile) return
+            ZipFile(jarFile).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    if (entry.name in targetClasses || entry.name.startsWith(targetPrefix)) {
+                        matches += "\${owner} -> \${entry.name}"
+                    }
+                }
+            }
+        }
+
+        listOf(
+            "nightlyReleaseRuntimeClasspath",
+            "stableReleaseRuntimeClasspath"
+        ).forEach { configurationName ->
+            val configuration = configurations.getByName(configurationName)
+            val matches = mutableListOf<String>()
+            val artifacts = configuration.incoming.artifacts.artifacts
+
+            artifacts.forEach { artifact ->
+                val file = artifact.file
+                val owner = artifact.id.componentIdentifier.displayName
+                when (file.extension.lowercase()) {
+                    "jar" -> scanJar(file, owner, matches)
+                    "aar" -> {
+                        ZipFile(file).use { aar ->
+                            val entries = aar.entries()
+                            var nestedIndex = 0
+                            while (entries.hasMoreElements()) {
+                                val entry = entries.nextElement()
+                                val isLibraryJar = entry.name == "classes.jar" ||
+                                    (entry.name.startsWith("libs/") && entry.name.endsWith(".jar"))
+                                if (!entry.isDirectory && isLibraryJar) {
+                                    val nestedJar = temporaryDir.resolve(
+                                        "runtime-\${configurationName}-\${nestedIndex++}.jar"
+                                    )
+                                    aar.getInputStream(entry).use { input ->
+                                        nestedJar.outputStream().use(input::copyTo)
+                                    }
+                                    scanJar(nestedJar, "\${owner}!/\${entry.name}", matches)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            logger.lifecycle("Coroutine-agent bytecode audit: \${configurationName}")
+            if (matches.isEmpty()) {
+                logger.lifecycle("No coroutine debug-agent classes found in resolved runtime JAR/AAR archives.")
+            } else {
+                matches.distinct().sorted().forEach { logger.lifecycle("FOUND \${it}") }
+            }
+            artifacts.filter {
+                it.id.componentIdentifier.displayName.contains("coroutines", ignoreCase = true)
+            }.forEach {
+                logger.lifecycle("COROUTINE DEPENDENCY \${it.id.componentIdentifier.displayName}")
+            }
+        }
+    }
 }
