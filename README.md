@@ -11,7 +11,7 @@ Nexora is a planned cross-platform launcher and library manager for Minecraft Ja
 ## Release channels
 
 - [Nexora Nightly](https://github.com/snowgemm/Nexora/releases/tag/nightly) — rolling prerelease packages from successful builds on main.
-- [Nexora Stable](https://github.com/snowgemm/Nexora/releases) — stable packages will be published from version tags such as v0.2.0; the first versioned release is pending.
+- [Nexora Stable](https://github.com/snowgemm/Nexora/releases/tag/stable) — rolling non-prerelease packages, updated after a successful Android CI build from a semantic-version tag such as `v0.1.0`. The version tag records the source commit; downloadable APKs and the update manifest are attached to the rolling `stable` release.
 
 The Android publisher waits only for the matching Android CI run. It attaches the original ARM64 and x86_64 APKs, channel update manifest and SHA-256 checksums to the corresponding rolling GitHub Release. End users do not need to extract Actions artifacts. Desktop packaging is paused from automatic push builds and remains manually runnable for a later development phase.
 
