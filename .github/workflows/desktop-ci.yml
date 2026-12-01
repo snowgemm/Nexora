@@ -196,6 +196,83 @@ jobs:
           done
           rm -f tauri.beta.ci.conf.json
 
+      - name: Sign Windows installers with Authenticode
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        working-directory: apps/desktop/src-tauri
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERT_BASE64: \${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+          WINDOWS_SIGNING_CERT_PASSWORD: \${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_PASSWORD)) {
+            throw "Windows signing secrets are missing."
+          }
+
+          $PfxPath = Join-Path $env:RUNNER_TEMP "nexora-codesign.pfx"
+          $CerPath = Join-Path $env:GITHUB_WORKSPACE "dist/Nexora/Nexora-Windows-Signing-Certificate.cer"
+          [IO.File]::WriteAllBytes($PfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_BASE64))
+          if (-not (Test-Path $PfxPath) -or (Get-Item $PfxPath).Length -eq 0) {
+            throw "Decoded Windows signing certificate is empty."
+          }
+
+          $SecurePassword = ConvertTo-SecureString $env:WINDOWS_SIGNING_CERT_PASSWORD -AsPlainText -Force
+          $Imported = Import-PfxCertificate -FilePath $PfxPath -CertStoreLocation "Cert:\CurrentUser\My" -Password $SecurePassword
+          $Certificate = $Imported | Where-Object { $_.HasPrivateKey } | Select-Object -First 1
+          if ($null -eq $Certificate) { throw "PFX contains no usable private-key certificate." }
+          Export-Certificate -Cert $Certificate -FilePath $CerPath -Force | Out-Null
+          Import-Certificate -FilePath $CerPath -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
+
+          $SignTool = Get-ChildItem "\${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if ($null -eq $SignTool) { throw "Windows SDK signtool.exe was not found." }
+
+          $Installers = Get-ChildItem "dist/Nexora" -Recurse -File -Filter "*.exe"
+          if (-not $Installers) { throw "No Windows installer was found to sign." }
+          foreach ($Installer in $Installers) {
+            & $SignTool.FullName sign /f $PfxPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $Installer.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed: $($Installer.Name)" }
+            & $SignTool.FullName verify /pa /all /v $Installer.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode verification failed: $($Installer.Name)" }
+            Write-Host "Signed and verified $($Installer.Name)"
+          }
+          Remove-Item $PfxPath -Force
+
+      - name: Sign Linux packages with GPG
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          LINUX_GPG_PRIVATE_KEY: \${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: \${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "\${LINUX_GPG_PRIVATE_KEY:-}" || -z "\${LINUX_GPG_PASSPHRASE:-}" ]]; then
+            echo "::error::Linux GPG signing secrets are missing."
+            exit 1
+          fi
+
+          export GNUPGHOME="$RUNNER_TEMP/nexora-gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s\n' "$LINUX_GPG_PRIVATE_KEY" | gpg --batch --import
+          FINGERPRINT="7CD277203128BA84A417EEC1FA1FB5BB121E1B8F5"
+          gpg --batch --with-colons --list-secret-keys "$FINGERPRINT" | grep -q "^fpr:::::::::$FINGERPRINT:"
+          gpg --armor --export "$FINGERPRINT" > "$GITHUB_WORKSPACE/dist/Nexora/Nexora-Linux-Signing-Public-Key.asc"
+
+          mapfile -d '' -t PACKAGES < <(find "$GITHUB_WORKSPACE/dist/Nexora/Beta/Linux" "$GITHUB_WORKSPACE/dist/Nexora/Stable/Linux" -type f \( -name '*.deb' -o -name '*.AppImage' \) -print0)
+          if [[ "\${#PACKAGES[@]}" -ne 4 ]]; then
+            echo "::error::Expected four Linux packages (Beta/Stable × x64/ARM64); found \${#PACKAGES[@]}."
+            exit 1
+          fi
+
+          for PACKAGE in "\${PACKAGES[@]}"; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$LINUX_GPG_PASSPHRASE" \
+              --local-user "$FINGERPRINT" --armor --detach-sign "$PACKAGE"
+            gpg --verify "$PACKAGE.asc" "$PACKAGE"
+            echo "Signed and verified $(basename "$PACKAGE")"
+          done
+          rm -rf "$GNUPGHOME"
+
       - name: Generate SHA-256 checksums
         shell: bash
         run: |
