@@ -18,6 +18,20 @@ android {
     namespace = "com.snowgemm.nexora"
     compileSdk = 36
 
+    flavorDimensions += "distribution"
+
+    productFlavors {
+        create("beta") {
+            dimension = "distribution"
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
+        }
+
+        create("stable") {
+            dimension = "distribution"
+        }
+    }
+
     signingConfigs {
         if (releaseSigningEnabled) {
             create("release") {
@@ -37,9 +51,14 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+    }
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
         }
     }
 
@@ -48,6 +67,10 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
+        }
+
         getByName("release") {
             if (releaseSigningEnabled) {
                 signingConfig = signingConfigs.getByName("release")

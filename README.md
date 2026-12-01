@@ -34,7 +34,7 @@ The Rust core should expose a small, stable API. Android-specific operations rem
 
 ### Desktop build artifacts
 
-The Tauri 2 desktop app is connected to the shared Rust Core for local backup creation, archive verification, restore preview and restore into a new folder. It does not yet launch Minecraft or manage Java/Bedrock installations. Windows CI produces an NSIS setup EXE. Linux CI produces a Debian DEB and portable AppImage from an Ubuntu 22.04 baseline. Android CI uploads the debug APK and an unsigned release APK with SHA-256 checksums. The unsigned release APK requires a trusted release signature before distribution. See [docs/desktop-packaging.md](docs/desktop-packaging.md).
+The Tauri 2 desktop app is connected to the shared Rust Core for local backup creation, archive verification, restore preview and restore into a new folder. It does not yet launch Minecraft or manage Java/Bedrock installations. Windows CI produces an NSIS setup EXE. Linux CI produces a Debian DEB and portable AppImage from an Ubuntu 22.04 baseline. Android CI creates four signed APKs: Beta and Stable for `arm64-v8a` and `x86_64`, each uploaded as a separate artifact with SHA-256 checksums. Stable keeps `com.snowgemm.nexora`; Beta uses `com.snowgemm.nexora.beta` so both channels can be installed side by side. See [docs/android-distribution.md](docs/android-distribution.md) and [docs/desktop-packaging.md](docs/desktop-packaging.md).
 
 ## Edition support goals
 
@@ -115,7 +115,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows. The Android build packages the Rust JNI library for `arm64-v8a` and `x86_64`. The workspace declares Rust 1.89.0 as its MSRV and pins Rust 1.100.1 for local/Android builds in `rust-toolchain.toml`; Rust CI checks both versions on Ubuntu and Windows. With JDK 17, Android SDK 36, NDK 28.2.13676358, and `cargo-ndk` 4.1.2, run `bash scripts/build-android-native.sh`, then from `apps/android` run `./gradlew :saf:testDebugUnitTest :app:testDebugUnitTest :saf:lintDebug :saf:lintRelease :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease`. On Windows, use `gradlew.bat` with the same tasks.
+The library currently contains typed edition/platform/installation models, SQLite metadata persistence and operation history, portable archive-path validation, streaming SHA-256 helpers, bounded ZIP inspection/extraction, and manifest-backed backup, verification and new-directory restore. The initial ZIP reader accepts Stored and Deflate entries; ZIP64, encrypted entries, symbolic links and unsupported compression methods are rejected. These utilities do not inspect APK metadata or install/launch Minecraft. CI checks the Rust workspace on Ubuntu and Windows. The Android build packages the Rust JNI library for `arm64-v8a` and `x86_64`. The workspace declares Rust 1.89.0 as its MSRV and pins Rust 1.100.1 for local/Android builds in `rust-toolchain.toml`; Rust CI checks both versions on Ubuntu and Windows. With JDK 17, Android SDK 36, NDK 28.2.13676358, and `cargo-ndk` 4.1.2, run `bash scripts/build-android-native.sh`, then from `apps/android` run `./gradlew :saf:testDebugUnitTest :app:testBetaDebugUnitTest :app:testStableDebugUnitTest :saf:lintDebug :saf:lintRelease :app:lintBetaRelease :app:lintStableRelease :app:assembleBetaRelease :app:assembleStableRelease`. On Windows, use `gradlew.bat` with the same tasks.
 
 ## Licensing
 
@@ -123,7 +123,7 @@ Nexora-authored source code is licensed under MIT (see `LICENSE`). The Gradle Wr
 
 ## CI
 
-GitHub Actions validates Rust formatting, Clippy and tests on Ubuntu and Windows; Desktop CI packages the Tauri shell as a Windows NSIS setup EXE, Linux DEB and AppImage. Android CI builds JNI libraries for `arm64-v8a` and `x86_64`, runs unit tests and Android Lint, assembles debug and unsigned release variants, verifies JNI symbols/APK packaging, and uploads a debug APK artifact for seven days. Both workflows run on pushes to `main`, pull requests targeting `main`, and manual dispatch. Third-party Actions are pinned to full commit SHAs.
+GitHub Actions validates Rust formatting, Clippy and tests on Ubuntu and Windows; Desktop CI packages the Tauri shell as a Windows NSIS setup EXE, Linux DEB and AppImage. Android CI builds JNI libraries for `arm64-v8a` and `x86_64`, tests the Beta and Stable debug variants, lints both release variants, and assembles signed Beta and Stable releases. ABI splitting produces four independently downloadable APKs (`Nexora-Beta-arm64-v8a.apk`, `Nexora-Beta-x86_64.apk`, `Nexora-Stable-arm64-v8a.apk`, and `Nexora-Stable-x86_64.apk`). CI verifies each APK's ABI, package ID, version channel, signature and shared signing-certificate fingerprint, then uploads each APK and SHA-256 checksums as separate seven-day artifacts. Both workflows run on pushes to `main`, pull requests targeting `main`, and manual dispatch. Third-party Actions are pinned to full commit SHAs.
 
 ## Android app build
 
@@ -155,7 +155,7 @@ SAF multi-document restore is not atomic. On provider failure Nexora attempts to
 
 ## Roadmap
 
-See [docs/roadmap.md](docs/roadmap.md) for staged milestones and acceptance criteria, [docs/architecture.md](docs/architecture.md) for technical boundaries, and [docs/android-saf.md](docs/android-saf.md) for the SAF permission and staging contract.
+See [docs/roadmap.md](docs/roadmap.md) for staged milestones and acceptance criteria, [docs/architecture.md](docs/architecture.md) for technical boundaries, [docs/android-saf.md](docs/android-saf.md) for the SAF permission and staging contract, and [docs/android-distribution.md](docs/android-distribution.md) for Beta/Stable APK channels and ABI downloads.
 
 ## Licensing and trademarks
 
