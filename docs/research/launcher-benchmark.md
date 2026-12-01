@@ -10,7 +10,7 @@
 
 **MB Loader** is a strong Bedrock feature reference: profiles, world/screenshot viewers, options editing, overlays, import/export, backup/restore and render-related options. The current Play Store app's source is not public. An older public fork, Mrwang2408/MB-Loader, descends from bambosan/MaterialBinLoader-Apk and declares GPL-3.0; it is not verified as the source of the current Play Store app. GPL-3.0 code must not be copied into the current MIT Nexora codebase without a deliberate relicensing decision.
 
-**Cinnabar** is a distinct Rust/Go Bedrock client, not a launcher wrapper. Android is documented as experimental and targets arm64-v8a with Vulkan. Its engineering ideas include first-run consent, progress/error reporting, offline crash bundles, checksums and native packaging. Its source is PolyForm Noncommercial 1.0.0; do not bundle or copy it into Nexora without additional permission and a license review.
+**Cinnabar** is a distinct Rust/Go Bedrock client, not a launcher wrapper. Crucially, it has an experimental Java Edition shader-pack path: it discovers OptiFine/Iris-style packs, parses options/properties, preprocesses and rewrites compatibility GLSL, validates translated modules with Naga, then builds renderer pipelines through wgpu. It also maps Bedrock block/item/entity/biome identities to Java identities so shader uniforms and material lookups can work. This is not a plugin that injects Java shaders into the official Minecraft Bedrock app; Cinnabar owns its own Bedrock renderer. Shader support remains experimental with documented unsupported stages/features and hardware constraints. Android is documented as experimental and targets arm64-v8a with Vulkan. Its source is PolyForm Noncommercial 1.0.0; do not copy or bundle it into Nexora without additional permission and a license review.
 
 **Starling (Rust Edition / Android port)** is an Android port of the Horizon Rust Minecraft Java client. It documents Vulkan, editable touch controls, Android audio/haptics, verified resource downloads and sandboxed native .hmod mods. It is not a generic Java JAR launcher: its README says Fabric/Forge Java mods do not run in that client. Evaluate as a possible separate client provider, not a drop-in Pojav replacement. Its original work is MIT, but retain upstream and third-party notices.
 
@@ -21,7 +21,7 @@
 | Project | Useful product / engineering patterns | Reuse decision |
 | --- | --- | --- |
 | MB Loader | Bedrock profiles, worlds and screenshots, options editor, import/export, backup, overlays | Current app source unavailable; older GPL-3.0 fork is not a verified current source; concepts only |
-| Cinnabar | Consent-driven first run, offline crash bundle, checksums, Rust/Go boundary, Android native packaging | PolyForm Noncommercial; no source reuse planned |
+| Cinnabar | Rust/Go Bedrock client; experimental OptiFine/Iris Java shader-pack translation via GLSL preprocessing, Naga validation, wgpu pipelines and Java↔Bedrock identity mappings; Vulkan renderer | PolyForm Noncommercial; concepts may inform a clean-room design, no source reuse without permission |
 | LeviLauncher Android | APK/version isolation, native-mod boundary, pack/world manager, accounts and package management | Apache-2.0; candidate for audited module reuse with notices |
 | Zalith Launcher 2 | Compose navigation, onboarding, Java runtime/renderer controls, mod/resource browser, file manager | GPL-3.0; no direct copy into current MIT codebase |
 | Starling | Editable touch controls, Vulkan/resolution options, Android audio/haptics, sandboxed native mods | MIT original work; specialized rewritten client, not general Java launcher |
@@ -35,9 +35,10 @@
 2. Add search, sorting, grid/list view and metadata caching to the world library.
 3. Extend content management to resource packs and behavior packs only after validating formats, paths and SAF provider behavior.
 4. Define explicit Bedrock profiles. Never claim separate data roots if Android package sandboxing cannot provide them.
-5. Add safe world backup history, restore preview, screenshot browsing and optional map/NBT tools.
-6. Add offline crash-report export with bounded logs and explicit user action. No automatic upload.
-7. Add process-death recovery for long operations and instrumented SAF tests with a controllable DocumentsProvider.
+5. Track a future Java-shader-on-Bedrock research spike: first build a pack compatibility analyser and format inventory; only implement rendering when Nexora has its own compatible Bedrock renderer. Do not promise Java shader support for the official Minecraft app through a launcher-only integration.
+6. Add safe world backup history, restore preview, screenshot browsing and optional map/NBT tools.
+7. Add offline crash-report export with bounded logs and explicit user action. No automatic upload.
+8. Add process-death recovery for long operations and instrumented SAF tests with a controllable DocumentsProvider.
 
 ### P1 — Java Edition after Bedrock Android is stable
 
