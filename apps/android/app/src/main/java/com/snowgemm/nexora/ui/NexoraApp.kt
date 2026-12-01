@@ -616,7 +616,19 @@ fun NexoraApp() {
                     count
                 }
             }
-            restore    Scaffold(
+            restored.onSuccess { count ->
+                isConnected = true
+                rootEntryCount = count
+                storageMessage = null
+            }.onFailure {
+                clearGrant(context)
+                isConnected = false
+                storageMessage = "Folder access expired. Select the folder again."
+            }
+        }
+    }
+
+    Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar {
