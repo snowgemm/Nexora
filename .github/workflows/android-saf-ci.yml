@@ -176,13 +176,45 @@ jobs:
             | sort -z \
             | xargs -0 sha256sum > app/build/outputs/apk/SHA256SUMS
 
-      - name: Upload Android APK artifacts
+      - name: Stage individual APK downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/nexora-apks
+          cp apps/android/app/build/outputs/apk/debug/app-debug.apk dist/nexora-apks/nexora-debug.apk
+
+          SIGNED_RELEASE="apps/android/app/build/outputs/apk/release/app-release.apk"
+          UNSIGNED_RELEASE="apps/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [[ -f "$SIGNED_RELEASE" ]]; then
+            cp "$SIGNED_RELEASE" dist/nexora-apks/nexora-release.apk
+          elif [[ -f "$UNSIGNED_RELEASE" ]]; then
+            cp "$UNSIGNED_RELEASE" dist/nexora-apks/nexora-release-unsigned.apk
+          else
+            echo "::error::No Release APK found to stage."
+            exit 1
+          fi
+          cp apps/android/app/build/outputs/apk/SHA256SUMS dist/nexora-apks/SHA256SUMS
+
+      - name: Upload Debug APK separately
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: nexora-android-apks-${{ github.sha }}
-          path: |
-            apps/android/app/build/outputs/apk/debug/app-debug.apk
-            apps/android/app/build/outputs/apk/release/*.apk
-            apps/android/app/build/outputs/apk/SHA256SUMS
+          name: nexora-debug-apk-${{ github.sha }}
+          path: dist/nexora-apks/nexora-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Release APK separately
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-release-apk-${{ github.sha }}
+          path: dist/nexora-apks/nexora-release*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload APK checksums separately
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-apk-checksums-${{ github.sha }}
+          path: dist/nexora-apks/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
