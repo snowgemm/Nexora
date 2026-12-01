@@ -29,10 +29,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows:
-    name: Windows NSIS installer
-    runs-on: windows-latest
-    timeout-minutes: 60
+  desktop:
+    name: ${{ matrix.os_name }} ${{ matrix.arch }} — Beta and Stable
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_name: Windows
+            runner: windows-latest
+            arch: x64
+            expected_host: x86_64
+          - os_name: Windows
+            runner: windows-11-arm
+            arch: arm64
+            expected_host: aarch64
+          - os_name: Linux
+            runner: ubuntu-22.04
+            arch: x64
+            expected_host: x86_64
+          - os_name: Linux
+            runner: ubuntu-22.04-arm
+            arch: arm64
+            expected_host: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
     env:
       RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
@@ -44,82 +64,30 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
-
-      - name: Install Tauri CLI
-        run: npm install --global @tauri-apps/cli@2.13.0
-
-      - name: Generate desktop icons
-        working-directory: apps/desktop/src-tauri
-        run: tauri icon ../app-icon.svg
-
-      - name: Check Rust formatting
-        working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
-
-      - name: Run desktop Rust tests
-        working-directory: apps/desktop/src-tauri
-        run: cargo test --all-targets
-
-      - name: Build Windows NSIS installer
-        working-directory: apps/desktop/src-tauri
-        run: tauri build --bundles nsis
-
-      - name: Verify installer and generate checksum
-        shell: pwsh
-        working-directory: apps/desktop/src-tauri
-        run: |
-          $installer = Get-ChildItem "target/release/bundle/nsis" -Filter "*.exe" | Select-Object -First 1
-          if ($null -eq $installer) {
-            throw "The NSIS setup EXE was not produced."
-          }
-          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($installer.Name)" | Set-Content "target/release/bundle/SHA256SUMS.txt" -Encoding ascii
-
-      - name: Upload Windows installer
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: nexora-windows-x64-${{ github.sha }}
-          path: |
-            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
-            apps/desktop/src-tauri/target/release/bundle/SHA256SUMS.txt
-            apps/desktop/src-tauri/Cargo.lock
-          if-no-files-found: error
-          retention-days: 14
-
-  linux:
-    name: Linux DEB and AppImage
-    runs-on: ubuntu-22.04
-    timeout-minutes: 60
-    env:
-      RUSTUP_TOOLCHAIN: "1.100.1"
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-
-      - name: Install Tauri Linux system dependencies
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install --yes \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libwebkit2gtk-4.1-dev \
-            patchelf
+            build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+
+      - name: Verify native runner architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          HOST="$(rustc -vV | sed -n 's/^host: //p')"
+          case "$HOST" in
+            ${{ matrix.expected_host }}-*) ;;
+            *)
+              echo "::error::Expected ${{ matrix.expected_host }} runner, got $HOST"
+              exit 1
+              ;;
+          esac
+          echo "Building native ${{ matrix.os_name }} ${{ matrix.arch }} packages on $HOST."
 
       - name: Install Tauri CLI
         run: npm install --global @tauri-apps/cli@2.13.0
@@ -136,55 +104,125 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --all-targets
 
-      - name: Build Linux packages
+      - name: Build Beta and Stable Windows installers
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop/src-tauri
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $BetaConfig = @{
+            productName = "Nexora Beta"
+            version = "0.1.0-beta.1"
+            identifier = "com.snowgemm.nexora.beta"
+          } | ConvertTo-Json -Depth 5
+          Set-Content -Path "tauri.beta.ci.conf.json" -Value $BetaConfig -Encoding utf8
+
+          tauri build --ci --bundles nsis --config tauri.beta.ci.conf.json
+          tauri build --ci --bundles nsis
+
+          $Dist = Join-Path $env:GITHUB_WORKSPACE "dist/Nexora"
+          $BetaDir = "$Dist/Beta/Windows/${{ matrix.arch }}"
+          $StableDir = "$Dist/Stable/Windows/${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force -Path $BetaDir,$StableDir | Out-Null
+
+          $Installers = @(Get-ChildItem "target/release/bundle/nsis" -Filter "*.exe")
+          $Beta = $Installers | Where-Object { $_.Name -match "beta" } | Select-Object -First 1
+          $Stable = $Installers | Where-Object { $_.Name -notmatch "beta" } | Select-Object -First 1
+          if ($null -eq $Beta -or $null -eq $Stable) {
+            throw "Could not locate both Beta and Stable NSIS installers."
+          }
+
+          Copy-Item $Beta.FullName "$BetaDir/Nexora-Beta-Windows-${{ matrix.arch }}-Setup.exe"
+          Copy-Item $Stable.FullName "$StableDir/Nexora-Stable-Windows-${{ matrix.arch }}-Setup.exe"
+          Remove-Item "tauri.beta.ci.conf.json" -Force
+
+      - name: Build Beta and Stable Linux packages
+        if: runner.os == 'Linux'
         working-directory: apps/desktop/src-tauri
         shell: bash
         run: |
           set -euo pipefail
+          cat > tauri.beta.ci.conf.json <<'JSON'
+          {
+            "productName": "Nexora Beta",
+            "version": "0.1.0-beta.1",
+            "identifier": "com.snowgemm.nexora.beta"
+          }
+          JSON
 
-          # Retry only Tauri's pinned GStreamer asset checksum mismatch.
-          # Digest verification stays enabled on every attempt.
-          for attempt in 1 2 3; do
-            log_file="$(mktemp)"
-            if tauri build --bundles deb,appimage 2>&1 | tee "$log_file"; then
-              rm -f "$log_file"
-              exit 0
-            else
-              build_status="${PIPESTATUS[0]}"
+          build_linux() {
+            local channel="$1"
+            local config_args=()
+            if [[ "$channel" == "beta" ]]; then
+              config_args=(--config tauri.beta.ci.conf.json)
             fi
-
-            if grep -Fq "hash mismatch of downloaded file" "$log_file" && [ "$attempt" -lt 3 ]; then
-              echo "::warning::Tauri's verified GStreamer asset download failed its checksum on attempt ${attempt}; retrying."
+            local attempt
+            for attempt in 1 2 3; do
+              local log_file
+              log_file="$(mktemp)"
+              if tauri build --ci --bundles deb,appimage "${config_args[@]}" 2>&1 | tee "$log_file"; then
+                rm -f "$log_file"
+                return 0
+              else
+                local status="${PIPESTATUS[0]}"
+              fi
+              if grep -Fq "hash mismatch of downloaded file" "$log_file" && [[ "$attempt" -lt 3 ]]; then
+                echo "::warning::Tauri's verified GStreamer asset checksum failed on attempt $attempt; retrying."
+                rm -f "$log_file"
+                sleep "$((attempt * 10))"
+                continue
+              fi
+              echo "::error::Linux $channel build failed on attempt $attempt."
               rm -f "$log_file"
-              sleep "$((attempt * 10))"
-              continue
-            fi
+              return "$status"
+            done
+          }
 
-            echo "::error::Linux package build failed on attempt ${attempt}."
-            rm -f "$log_file"
-            exit "$build_status"
+          build_linux beta
+          build_linux stable
+
+          DIST="$GITHUB_WORKSPACE/dist/Nexora"
+          for CHANNEL in Beta Stable; do
+            DEST="$DIST/$CHANNEL/Linux/${{ matrix.arch }}"
+            mkdir -p "$DEST"
+            mapfile -t DEBS < <(find target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print | sort)
+            mapfile -t APPIMAGES < <(find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print | sort)
+            if [[ "${#DEBS[@]}" -ne 1 || "${#APPIMAGES[@]}" -ne 1 ]]; then
+              echo "::error::Expected exactly one DEB and one AppImage for $CHANNEL."
+              exit 1
+            fi
+            cp "${DEBS[0]}" "$DEST/Nexora-$CHANNEL-Linux-${{ matrix.arch }}.deb"
+            cp "${APPIMAGES[0]}" "$DEST/Nexora-$CHANNEL-Linux-${{ matrix.arch }}.AppImage"
           done
+          rm -f tauri.beta.ci.conf.json
 
-      - name: Verify packages and generate checksums
-        working-directory: apps/desktop/src-tauri
+      - name: Generate SHA-256 checksums
+        shell: bash
         run: |
           set -euo pipefail
-          mapfile -t PACKAGES < <(find target/release/bundle -type f \( -name "*.deb" -o -name "*.AppImage" \) | sort)
-          if [ "${#PACKAGES[@]}" -lt 2 ]; then
-            echo "Expected both a Debian package and an AppImage." >&2
-            printf '%s\n' "${PACKAGES[@]}" >&2
-            exit 1
-          fi
-          sha256sum "${PACKAGES[@]}" > target/release/bundle/SHA256SUMS.txt
+          for CHANNEL in Beta Stable; do
+            find "dist/Nexora/$CHANNEL/${{ matrix.os_name }}/${{ matrix.arch }}" -type f -print0
+          done | sort -z | xargs -0 sha256sum > "dist/Nexora/SHA256SUMS-${{ matrix.os_name }}-${{ matrix.arch }}.txt"
+          printf 'OS=%s\nARCH=%s\nCOMMIT=%s\n' "${{ matrix.os_name }}" "${{ matrix.arch }}" "$GITHUB_SHA" > "dist/Nexora/BUILD-INFO-${{ matrix.os_name }}-${{ matrix.arch }}.txt"
 
-      - name: Upload Linux packages
+      - name: Upload Beta desktop packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: nexora-linux-x64-${{ github.sha }}
+          name: nexora-beta-${{ matrix.os_name }}-${{ matrix.arch }}-${{ github.sha }}
           path: |
-            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
-            apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
-            apps/desktop/src-tauri/target/release/bundle/SHA256SUMS.txt
-            apps/desktop/src-tauri/Cargo.lock
+            dist/Nexora/Beta/${{ matrix.os_name }}/${{ matrix.arch }}/*
+            dist/Nexora/SHA256SUMS-${{ matrix.os_name }}-${{ matrix.arch }}.txt
+            dist/Nexora/BUILD-INFO-${{ matrix.os_name }}-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Stable desktop packages
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-stable-${{ matrix.os_name }}-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            dist/Nexora/Stable/${{ matrix.os_name }}/${{ matrix.arch }}/*
+            dist/Nexora/SHA256SUMS-${{ matrix.os_name }}-${{ matrix.arch }}.txt
+            dist/Nexora/BUILD-INFO-${{ matrix.os_name }}-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: 14

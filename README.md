@@ -34,7 +34,7 @@ The Rust core should expose a small, stable API. Android-specific operations rem
 
 ### Desktop build artifacts
 
-The Tauri 2 desktop app is connected to the shared Rust Core for local backup creation, archive verification, restore preview and restore into a new folder. It does not yet launch Minecraft or manage Java/Bedrock installations. Windows CI produces an NSIS setup EXE. Linux CI produces a Debian DEB and portable AppImage from an Ubuntu 22.04 baseline. Android CI creates four signed APKs: Beta and Stable for `arm64-v8a` and `x86_64`, each uploaded as a separate artifact with SHA-256 checksums. Stable keeps `com.snowgemm.nexora`; Beta uses `com.snowgemm.nexora.beta` so both channels can be installed side by side. See [docs/android-distribution.md](docs/android-distribution.md) and [docs/desktop-packaging.md](docs/desktop-packaging.md).
+The Tauri 2 desktop app is connected to the shared Rust Core for local backup creation, archive verification, restore preview and restore into a new folder. It does not yet launch Minecraft or manage Java/Bedrock installations. Desktop CI produces separate Beta and Stable packages for Windows and Linux on native x64 and ARM64 runners: Windows NSIS setup EXEs, Linux DEB packages and portable AppImages. Each channel, OS and architecture is a separate artifact. Android CI creates four signed APKs: Beta and Stable for `arm64-v8a` and `x86_64`, each uploaded as a separate artifact with SHA-256 checksums. Stable keeps `com.snowgemm.nexora`; Beta uses `com.snowgemm.nexora.beta` so both channels can be installed side by side. See [docs/android-distribution.md](docs/android-distribution.md) and [docs/desktop-packaging.md](docs/desktop-packaging.md).
 
 ## Edition support goals
 
@@ -93,7 +93,7 @@ Nexora/
 └── LICENSE
 ```
 
-The Tauri 2 desktop app under `apps/desktop` is connected to Rust Core backup and restore operations; Java/Bedrock launch providers and installation management remain unimplemented. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app does not install Minecraft. It can detect and open an already-installed Android Bedrock package after an explicit user action; desktop launch and Java runtime workflows remain unimplemented.
+The Tauri 2 desktop app under `apps/desktop` is connected to Rust Core backup and restore operations; Java/Bedrock launch providers and installation management remain unimplemented. Desktop CI builds separate Beta and Stable packages for Windows and Linux on native x64 and ARM64 runners. The Android `apps/android/app` Compose shell and `apps/android/saf` storage library now exist. The app does not install Minecraft. It can detect and open an already-installed Android Bedrock package after an explicit user action; desktop launch and Java runtime workflows remain unimplemented.
 
 ## Development principles
 
