@@ -604,49 +604,69 @@ fun NexoraApp() {
 
         val savedWorlds = readWorldsGrant(context)
         if (savedWorlds != null) {
-            val restoredWorldsFolder = withContext(Dispatchers.IO) {
-                runCatching {
-                    val grant = SafPersistedGrant(
-                        uriString = savedWorlds.first,
-                        modeFlags = savedWorlds.second,
-                        isTree = true
-                    )
-                    SafTreeGateway(context, grant).listChildren(
-                        maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES
-                    ).size
-                }
+            val grant = SafPersistedGrant(
+                uriString = savedWorlds.first,
+                modeFlags = savedWorlds.second,
+                isTree = true
+            )
+            val hasPersistedGrant = withContext(Dispatchers.IO) {
+                grant.hasPersistedAccess(
+                    context.contentResolver,
+                    requireRead = true,
+                    requireWrite = true
+                )
             }
-            restoredWorldsFolder.onSuccess { count ->
-                worldsFolderConnected = true
-                worldScanStatus = "Saved worlds folder restored • $count direct entries available."
-            }.onFailure {
+            if (!hasPersistedGrant) {
                 clearWorldsGrant(context)
                 worldsFolderConnected = false
-                worldsFolderError = "World folder permission expired. Select the folder again."
+                worldsFolderError = "World folder permission was revoked. Select the folder again."
+            } else {
+                val restoredWorldsFolder = withContext(Dispatchers.IO) {
+                    runCatching {
+                        SafTreeGateway(context, grant).listChildren(
+                            maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES
+                        ).size
+                    }
+                }
+                restoredWorldsFolder.onSuccess { count ->
+                    worldsFolderConnected = true
+                    worldsFolderError = null
+                    worldScanStatus = "Saved worlds folder restored • $count direct entries available."
+                }.onFailure {
+                    // Keep a valid persisted grant when the document provider is temporarily unavailable.
+                    worldsFolderConnected = false
+                    worldsFolderError = "The saved permission is still present, but Android could not list this folder. Try again or reconnect it."
+                }
             }
         }
 
         val saved = readGrant(context)
         if (saved != null) {
-            val restored = withContext(Dispatchers.IO) {
-                runCatching {
-                    val grant = SafPersistedGrant(
-                        uriString = saved.first,
-                        modeFlags = saved.second,
-                        isTree = true
-                    )
-                    val count = SafTreeGateway(context, grant).listChildren().size
-                    count
-                }
+            val grant = SafPersistedGrant(
+                uriString = saved.first,
+                modeFlags = saved.second,
+                isTree = true
+            )
+            val hasPersistedGrant = withContext(Dispatchers.IO) {
+                grant.hasPersistedAccess(context.contentResolver, requireRead = true)
             }
-            restored.onSuccess { count ->
-                isConnected = true
-                rootEntryCount = count
-                storageMessage = null
-            }.onFailure {
+            if (!hasPersistedGrant) {
                 clearGrant(context)
                 isConnected = false
-                storageMessage = "Folder access expired. Select the folder again."
+                storageMessage = "Folder permission was revoked. Select the folder again."
+            } else {
+                val restored = withContext(Dispatchers.IO) {
+                    runCatching { SafTreeGateway(context, grant).listChildren().size }
+                }
+                restored.onSuccess { count ->
+                    isConnected = true
+                    rootEntryCount = count
+                    storageMessage = null
+                }.onFailure {
+                    // Do not discard a valid user grant because a provider failed one listing request.
+                    isConnected = false
+                    storageMessage = "The saved permission is still present, but Android could not list this folder. Try again or reconnect it."
+                }
             }
         }
     }
