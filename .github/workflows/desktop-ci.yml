@@ -3,6 +3,7 @@ name: Desktop Packages
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths:
       - "Cargo.toml"
       - "crates/**"
@@ -30,7 +31,7 @@ concurrency:
 
 jobs:
   desktop:
-    name: ${{ matrix.os_name }} ${{ matrix.arch }} — Beta and Stable
+    name: ${{ matrix.os_name }} ${{ matrix.arch }} — Nightly and Stable
     strategy:
       fail-fast: false
       matrix:
@@ -104,97 +105,117 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --all-targets
 
-      - name: Build Beta and Stable Windows installers
+      - name: Build Nightly and Stable Windows installers
         if: runner.os == 'Windows'
         working-directory: apps/desktop/src-tauri
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $BetaConfig = @{
-            productName = "Nexora Beta"
-            version = "0.1.0-beta.1"
-            identifier = "com.snowgemm.nexora.beta"
-          } | ConvertTo-Json -Depth 5
-          Set-Content -Path "tauri.beta.ci.conf.json" -Value $BetaConfig -Encoding utf8
-
-          tauri build --ci --bundles nsis --config tauri.beta.ci.conf.json
-          tauri build --ci --bundles nsis
+          $NightlyVersion = "0.1.0-nightly.$env:GITHUB_RUN_NUMBER"
+          $StableVersion = "0.1.0"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -match '^v([0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?)$') {
+            $StableVersion = $Matches[1]
+          }
+          @{
+            productName = "Nexora Nightly"
+            version = $NightlyVersion
+            identifier = "com.snowgemm.nexora"
+          } | ConvertTo-Json -Depth 5 | Set-Content "tauri.nightly.ci.conf.json" -Encoding utf8
+          @{
+            productName = "Nexora"
+            version = $StableVersion
+            identifier = "com.snowgemm.nexora"
+          } | ConvertTo-Json -Depth 5 | Set-Content "tauri.stable.ci.conf.json" -Encoding utf8
 
           $Dist = Join-Path $env:GITHUB_WORKSPACE "dist/Nexora"
-          $BetaDir = "$Dist/Beta/Windows/${{ matrix.arch }}"
+          $NightlyDir = "$Dist/Nightly/Windows/${{ matrix.arch }}"
           $StableDir = "$Dist/Stable/Windows/${{ matrix.arch }}"
-          New-Item -ItemType Directory -Force -Path $BetaDir,$StableDir | Out-Null
+          $BundleDir = "target/release/bundle/nsis"
+          New-Item -ItemType Directory -Force -Path $NightlyDir,$StableDir | Out-Null
 
-          $Installers = @(Get-ChildItem "target/release/bundle/nsis" -Filter "*.exe")
-          $Beta = $Installers | Where-Object { $_.Name -match "beta" } | Select-Object -First 1
-          $Stable = $Installers | Where-Object { $_.Name -notmatch "beta" } | Select-Object -First 1
-          if ($null -eq $Beta -or $null -eq $Stable) {
-            throw "Could not locate both Beta and Stable NSIS installers."
-          }
+          Remove-Item "$BundleDir/*.exe" -Force -ErrorAction SilentlyContinue
+          tauri build --ci --bundles nsis --config tauri.nightly.ci.conf.json
+          if ($LASTEXITCODE -ne 0) { throw "Nightly Windows build failed." }
+          $NightlyInstallers = @(Get-ChildItem $BundleDir -Filter "*.exe")
+          if ($NightlyInstallers.Count -ne 1) { throw "Expected one Nightly installer; found $($NightlyInstallers.Count)." }
+          Copy-Item $NightlyInstallers[0].FullName "$NightlyDir/Nexora-Nightly-Windows-${{ matrix.arch }}-Setup.exe"
 
-          Copy-Item $Beta.FullName "$BetaDir/Nexora-Beta-Windows-${{ matrix.arch }}-Setup.exe"
-          Copy-Item $Stable.FullName "$StableDir/Nexora-Stable-Windows-${{ matrix.arch }}-Setup.exe"
-          Remove-Item "tauri.beta.ci.conf.json" -Force
+          Remove-Item "$BundleDir/*.exe" -Force -ErrorAction SilentlyContinue
+          tauri build --ci --bundles nsis --config tauri.stable.ci.conf.json
+          if ($LASTEXITCODE -ne 0) { throw "Stable Windows build failed." }
+          $StableInstallers = @(Get-ChildItem $BundleDir -Filter "*.exe")
+          if ($StableInstallers.Count -ne 1) { throw "Expected one Stable installer; found $($StableInstallers.Count)." }
+          Copy-Item $StableInstallers[0].FullName "$StableDir/Nexora-Stable-Windows-${{ matrix.arch }}-Setup.exe"
+          Remove-Item "tauri.nightly.ci.conf.json","tauri.stable.ci.conf.json" -Force
 
-      - name: Build Beta and Stable Linux packages
+      - name: Build Nightly and Stable Linux packages
         if: runner.os == 'Linux'
         working-directory: apps/desktop/src-tauri
         shell: bash
         run: |
           set -euo pipefail
-          cat > tauri.beta.ci.conf.json <<'JSON'
-          {
-            "productName": "Nexora Beta",
-            "version": "0.1.0-beta.1",
-            "identifier": "com.snowgemm.nexora.beta"
-          }
+          NIGHTLY_VERSION="0.1.0-nightly.${GITHUB_RUN_NUMBER}"
+          STABLE_VERSION="0.1.0"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?)$ ]]; then
+            STABLE_VERSION="${BASH_REMATCH[1]}"
+          fi
+
+          cat > tauri.nightly.ci.conf.json <<JSON
+          {"productName":"Nexora Nightly","version":"$NIGHTLY_VERSION","identifier":"com.snowgemm.nexora"}
+          JSON
+          cat > tauri.stable.ci.conf.json <<JSON
+          {"productName":"Nexora","version":"$STABLE_VERSION","identifier":"com.snowgemm.nexora"}
           JSON
 
           build_linux() {
             local channel="$1"
-            local config_args=()
-            if [[ "$channel" == "beta" ]]; then
-              config_args=(--config tauri.beta.ci.conf.json)
+            local label config
+            if [[ "$channel" == "nightly" ]]; then
+              label="Nightly"
+              config="tauri.nightly.ci.conf.json"
+            else
+              label="Stable"
+              config="tauri.stable.ci.conf.json"
             fi
-            local attempt
+
+            local attempt status log_file
             for attempt in 1 2 3; do
-              local log_file
+              rm -f target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage
               log_file="$(mktemp)"
-              if tauri build --ci --bundles deb,appimage "${config_args[@]}" 2>&1 | tee "$log_file"; then
+              if tauri build --ci --bundles deb,appimage --config "$config" 2>&1 | tee "$log_file"; then
                 rm -f "$log_file"
-                return 0
+                break
               else
-                local status="${PIPESTATUS[0]}"
+                status="${PIPESTATUS[0]}"
               fi
               if grep -Fq "hash mismatch of downloaded file" "$log_file" && [[ "$attempt" -lt 3 ]]; then
-                echo "::warning::Tauri's verified GStreamer asset checksum failed on attempt $attempt; retrying."
+                echo "::warning::Tauri's verified GStreamer checksum failed on attempt $attempt; retrying."
                 rm -f "$log_file"
                 sleep "$((attempt * 10))"
                 continue
               fi
-              echo "::error::Linux $channel build failed on attempt $attempt."
+              echo "::error::Linux $label build failed."
+              cat "$log_file"
               rm -f "$log_file"
               return "$status"
             done
+
+            local dest="$GITHUB_WORKSPACE/dist/Nexora/$label/Linux/${{ matrix.arch }}"
+            mkdir -p "$dest"
+            mapfile -t debs < <(find target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print | sort)
+            mapfile -t appimages < <(find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print | sort)
+            if [[ "${#debs[@]}" -ne 1 || "${#appimages[@]}" -ne 1 ]]; then
+              echo "::error::Expected exactly one DEB and one AppImage for $label."
+              return 1
+            fi
+            cp "${debs[0]}" "$dest/Nexora-$label-Linux-${{ matrix.arch }}.deb"
+            cp "${appimages[0]}" "$dest/Nexora-$label-Linux-${{ matrix.arch }}.AppImage"
+            echo "Copied $label packages for ${{ matrix.arch }}."
           }
 
-          build_linux beta
+          build_linux nightly
           build_linux stable
-
-          DIST="$GITHUB_WORKSPACE/dist/Nexora"
-          for CHANNEL in Beta Stable; do
-            DEST="$DIST/$CHANNEL/Linux/${{ matrix.arch }}"
-            mkdir -p "$DEST"
-            mapfile -t DEBS < <(find target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print | sort)
-            mapfile -t APPIMAGES < <(find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print | sort)
-            if [[ "${#DEBS[@]}" -ne 1 || "${#APPIMAGES[@]}" -ne 1 ]]; then
-              echo "::error::Expected exactly one DEB and one AppImage for $CHANNEL."
-              exit 1
-            fi
-            cp "${DEBS[0]}" "$DEST/Nexora-$CHANNEL-Linux-${{ matrix.arch }}.deb"
-            cp "${APPIMAGES[0]}" "$DEST/Nexora-$CHANNEL-Linux-${{ matrix.arch }}.AppImage"
-          done
-          rm -f tauri.beta.ci.conf.json
+          rm -f tauri.nightly.ci.conf.json tauri.stable.ci.conf.json
 
       - name: Sign Windows installers with Authenticode
         if: runner.os == 'Windows' && github.event_name != 'pull_request'
@@ -209,34 +230,52 @@ jobs:
               [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_PASSWORD)) {
             throw "Windows signing secrets are missing."
           }
-
           $PfxPath = Join-Path $env:RUNNER_TEMP "nexora-codesign.pfx"
           $CerPath = Join-Path $env:GITHUB_WORKSPACE "dist/Nexora/Nexora-Windows-Signing-Certificate.cer"
-          [IO.File]::WriteAllBytes($PfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_BASE64))
-          if (-not (Test-Path $PfxPath) -or (Get-Item $PfxPath).Length -eq 0) {
-            throw "Decoded Windows signing certificate is empty."
+          $Encoded = ($env:WINDOWS_SIGNING_CERT_BASE64 -replace '\s','').Trim('"')
+          try {
+            $Bytes = [Convert]::FromBase64String($Encoded)
+            for ($Depth = 0; $Depth -lt 2 -and $Bytes.Length -gt 2 -and $Bytes[0] -ne 0x30; $Depth++) {
+              $Nested = [Text.Encoding]::UTF8.GetString($Bytes).Trim()
+              if ($Nested -notmatch '^[A-Za-z0-9+/=\s]+$') { break }
+              $Bytes = [Convert]::FromBase64String(($Nested -replace '\s',''))
+            }
+          } catch {
+            throw "WINDOWS_SIGNING_CERT_BASE64 is invalid. Store the Base64 contents of the .pfx file, not its path."
           }
-
-          $SecurePassword = ConvertTo-SecureString $env:WINDOWS_SIGNING_CERT_PASSWORD -AsPlainText -Force
-          $Imported = Import-PfxCertificate -FilePath $PfxPath -CertStoreLocation "Cert:\CurrentUser\My" -Password $SecurePassword
+          if ($Bytes.Length -lt 64 -or $Bytes[0] -ne 0x30) {
+            throw "The decoded secret is not a PKCS#12 PFX. Re-export the PFX and replace the secret."
+          }
+          [IO.File]::WriteAllBytes($PfxPath, $Bytes)
+          $Password = ConvertTo-SecureString $env:WINDOWS_SIGNING_CERT_PASSWORD -AsPlainText -Force
+          try {
+            $Imported = Import-PfxCertificate -FilePath $PfxPath -CertStoreLocation "Cert:\CurrentUser\My" -Password $Password
+          } catch {
+            throw "Windows could not open the PFX. Check its Base64 contents and matching password."
+          }
           $Certificate = $Imported | Where-Object { $_.HasPrivateKey } | Select-Object -First 1
           if ($null -eq $Certificate) { throw "PFX contains no usable private-key certificate." }
           Export-Certificate -Cert $Certificate -FilePath $CerPath -Force | Out-Null
           Import-Certificate -FilePath $CerPath -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
 
-          $SignTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          if ($null -eq $SignTool) { throw "Windows SDK signtool.exe was not found." }
+          $ProgramFilesX86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
+          $KitRoot = Join-Path $ProgramFilesX86 "Windows Kits\10\bin"
+          $Tools = @(Get-ChildItem $KitRoot -Recurse -Filter "signtool.exe" -ErrorAction SilentlyContinue)
+          $MachineArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+          $ToolArch = if ($MachineArch -eq "arm64") { "arm64" } else { "x64" }
+          $SignTool = $Tools | Where-Object { $_.FullName -match "\\$ToolArch\\" } | Sort-Object FullName -Descending | Select-Object -First 1
+          if ($null -eq $SignTool -and $ToolArch -eq "arm64") {
+            $SignTool = $Tools | Where-Object { $_.FullName -match "\\x64\\" } | Sort-Object FullName -Descending | Select-Object -First 1
+          }
+          if ($null -eq $SignTool) { throw "Windows SDK signtool.exe for $ToolArch (or x64 fallback) was not found." }
 
-          $DistRoot = Join-Path $env:GITHUB_WORKSPACE "dist/Nexora"
-          $Installers = Get-ChildItem $DistRoot -Recurse -File -Filter "*.exe"
-          if (-not $Installers) { throw "No Windows installer was found to sign." }
+          $Installers = @(Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE "dist/Nexora") -Recurse -File -Filter "*.exe")
+          if ($Installers.Count -ne 2) { throw "Expected Nightly and Stable installers; found $($Installers.Count)." }
           foreach ($Installer in $Installers) {
             & $SignTool.FullName sign /f $PfxPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $Installer.FullName
             if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed: $($Installer.Name)" }
             & $SignTool.FullName verify /pa /all /v $Installer.FullName
             if ($LASTEXITCODE -ne 0) { throw "Authenticode verification failed: $($Installer.Name)" }
-            Write-Host "Signed and verified $($Installer.Name)"
           }
           Remove-Item $PfxPath -Force
 
@@ -260,9 +299,9 @@ jobs:
           gpg --batch --with-colons --list-secret-keys "$FINGERPRINT" | grep -q "^fpr:::::::::$FINGERPRINT:"
           gpg --armor --export "$FINGERPRINT" > "$GITHUB_WORKSPACE/dist/Nexora/Nexora-Linux-Signing-Public-Key.asc"
 
-          mapfile -d '' -t PACKAGES < <(find "$GITHUB_WORKSPACE/dist/Nexora/Beta/Linux" "$GITHUB_WORKSPACE/dist/Nexora/Stable/Linux" -type f \( -name '*.deb' -o -name '*.AppImage' \) -print0)
+          mapfile -d '' -t PACKAGES < <(find "$GITHUB_WORKSPACE/dist/Nexora/Nightly/Linux" "$GITHUB_WORKSPACE/dist/Nexora/Stable/Linux" -type f \( -name '*.deb' -o -name '*.AppImage' \) -print0)
           if [[ "${#PACKAGES[@]}" -ne 4 ]]; then
-            echo "::error::Expected four Linux packages (Beta/Stable × x64/ARM64); found ${#PACKAGES[@]}."
+            echo "::error::Expected four Linux packages (Nightly/Stable × DEB/AppImage for this runner ABI); found ${#PACKAGES[@]}."
             exit 1
           fi
 
@@ -278,24 +317,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for CHANNEL in Beta Stable; do
+          for CHANNEL in Nightly Stable; do
             find "dist/Nexora/$CHANNEL/${{ matrix.os_name }}/${{ matrix.arch }}" -type f -print0
           done | sort -z | xargs -0 sha256sum > "dist/Nexora/SHA256SUMS-${{ matrix.os_name }}-${{ matrix.arch }}.txt"
           printf 'OS=%s\nARCH=%s\nCOMMIT=%s\n' "${{ matrix.os_name }}" "${{ matrix.arch }}" "$GITHUB_SHA" > "dist/Nexora/BUILD-INFO-${{ matrix.os_name }}-${{ matrix.arch }}.txt"
 
-      - name: Upload Beta desktop packages
+      - name: Upload Nightly desktop packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: nexora-beta-${{ matrix.os_name }}-${{ matrix.arch }}-${{ github.sha }}
+          name: nexora-nightly-${{ matrix.os_name }}-${{ matrix.arch }}-${{ github.sha }}
           path: |
-            dist/Nexora/Beta/${{ matrix.os_name }}/${{ matrix.arch }}/*
+            dist/Nexora/Nightly/${{ matrix.os_name }}/${{ matrix.arch }}/*
             dist/Nexora/SHA256SUMS-${{ matrix.os_name }}-${{ matrix.arch }}.txt
             dist/Nexora/BUILD-INFO-${{ matrix.os_name }}-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload Windows signing certificate
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-windows-signing-certificate-${{ matrix.arch }}-${{ github.sha }}
@@ -304,7 +343,7 @@ jobs:
           retention-days: 90
 
       - name: Upload Linux signing public key
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-linux-signing-public-key-${{ matrix.arch }}-${{ github.sha }}

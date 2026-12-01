@@ -15,7 +15,8 @@ button, a { font: inherit; }
 .app-shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
 .sidebar { display: flex; flex-direction: column; padding: 27px 17px 22px; border-right: 1px solid #26364a; background: #111b2a; }
 .brand { display: flex; align-items: center; gap: 11px; color: #f0f4f8; text-decoration: none; padding: 0 11px 41px; }
-.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: #eabc62; color: #1c2635; font-weight: 850; font-size: 17px; }
+.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: #10151e; color: #ffc96a; border: 1px solid #39465a; }
+.brand-mark svg { display: block; width: 31px; height: 31px; }
 .brand-name { font-size: 13px; font-weight: 800; letter-spacing: .2em; }
 .sidebar-label, .section-kicker, .eyebrow { color: #8192a9; font-size: 10px; font-weight: 750; letter-spacing: .16em; }
 .sidebar-label { padding: 0 12px 12px; }

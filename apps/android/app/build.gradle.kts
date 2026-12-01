@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val nexoraBuildNumber = project.findProperty("nexoraBuildNumber")
+    ?.toString()
+    ?.takeIf(String::isNotBlank) ?: "local"
+
 val releaseKeystorePath = System.getenv("NEXORA_KEYSTORE_PATH")?.takeIf(String::isNotBlank)
 val releaseStorePassword = System.getenv("NEXORA_KEYSTORE_PASSWORD")?.takeIf(String::isNotBlank)
 val releaseKeyAlias = System.getenv("NEXORA_KEY_ALIAS")?.takeIf(String::isNotBlank)
@@ -21,10 +25,9 @@ android {
     flavorDimensions += "distribution"
 
     productFlavors {
-        create("beta") {
+        create("nightly") {
             dimension = "distribution"
-            applicationIdSuffix = ".beta"
-            versionNameSuffix = "-beta"
+            versionNameSuffix = "-nightly.$nexoraBuildNumber"
         }
 
         create("stable") {
@@ -49,8 +52,8 @@ android {
         applicationId = "com.snowgemm.nexora"
         minSdk = 23
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = project.findProperty("nexoraVersionCode")?.toString()?.toIntOrNull() ?: 1
+        versionName = project.findProperty("nexoraVersionName")?.toString() ?: "0.1.0"
     }
 
     splits {
@@ -64,6 +67,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     buildTypes {
@@ -94,7 +98,8 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
     implementation(composeBom)
 
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.12.4")
+    implementation("androidx.core:core:1.17.0")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

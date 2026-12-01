@@ -19,78 +19,155 @@ jobs:
   publish:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.event != 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN_ID: ${{ github.event.workflow_run.id }}
       TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
     steps:
-      - name: Download build artifacts
+      - name: Find matching successful Android and Desktop builds
+        id: runs
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p downloaded
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir downloaded
-          test -n "$(find downloaded -type f -print -quit)"
-
-      - name: Publish Beta and Stable direct-download assets
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          for CHANNEL in Beta Stable; do
-            if [[ "$CHANNEL" == "Beta" ]]; then
-              TAG="beta"
-              TITLE="Nexora Beta"
-              PRERELEASE="--prerelease"
-            else
-              TAG="stable"
-              TITLE="Nexora Stable"
-              PRERELEASE=""
-            fi
-
-            OUT="release-assets/$TAG"
-            mkdir -p "$OUT"
-
-            while IFS= read -r -d '' FILE; do
-              NAME="$(basename "$FILE")"
-              case "$NAME" in
-                *"Nexora-$CHANNEL-"*|SHA256SUMS*|BUILD-INFO*|Nexora-Windows-Signing-Certificate.cer|Nexora-Linux-Signing-Public-Key.asc)
-                  if [[ ! -e "$OUT/$NAME" ]]; then
-                    cp "$FILE" "$OUT/$NAME"
-                  fi
-                  ;;
-              esac
-            done < <(find downloaded -type f -print0)
-
-            if [[ "$CHANNEL" == "Beta" ]]; then
-              mapfile -t PACKAGES < <(find "$OUT" -maxdepth 1 -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -print)
-            else
-              mapfile -t PACKAGES < <(find "$OUT" -maxdepth 1 -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -print)
-            fi
-
-            if [[ "${#PACKAGES[@]}" -eq 0 ]]; then
-              echo "No $CHANNEL installers in this workflow run; nothing to publish for this channel."
-              continue
-            fi
-
-            if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              if [[ "$CHANNEL" == "Beta" ]]; then
-                gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$TITLE" --generate-notes --prerelease
-              else
-                gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$TITLE" --generate-notes
-              fi
-            fi
-
-            mapfile -t ASSETS < <(find "$OUT" -maxdepth 1 -type f -print | sort)
-            if [[ "${#ASSETS[@]}" -eq 0 ]]; then
-              echo "No release assets found for $CHANNEL."
+          if [[ "$HEAD_BRANCH" == "main" ]]; then
+            CURRENT_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')"
+          else
+            if [[ ! "$HEAD_BRANCH" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Stable releases require a valid vX.Y.Z semantic-version tag."
               exit 1
             fi
-            gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            echo "Published $CHANNEL direct-download assets to $TAG."
-          done
+            CURRENT_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_BRANCH" --jq '.sha')"
+          fi
+          if [[ "$CURRENT_SHA" != "$TARGET_SHA" ]]; then
+            echo "::notice::Skipping stale build $TARGET_SHA; current ref $HEAD_BRANCH points to $CURRENT_SHA."
+            exit 0
+          fi
+
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$TARGET_SHA&per_page=100" > runs.json
+          ANDROID_RUN_ID="$(jq -r --arg sha "$TARGET_SHA" '
+            [.workflow_runs[]
+              | select(.head_sha == $sha and .event == "push")
+              | select(.name == "Android App and JNI CI" and .conclusion == "success")]
+            | sort_by(.run_number) | last | .id // empty
+          ' runs.json)"
+          DESKTOP_RUN_ID="$(jq -r --arg sha "$TARGET_SHA" '
+            [.workflow_runs[]
+              | select(.head_sha == $sha and .event == "push")
+              | select(.name == "Desktop Packages" and .conclusion == "success")]
+            | sort_by(.run_number) | last | .id // empty
+          ' runs.json)"
+          if [[ -z "$ANDROID_RUN_ID" || -z "$DESKTOP_RUN_ID" ]]; then
+            echo "Both Android and Desktop CI must succeed for the same commit before publishing."
+            exit 0
+          fi
+          echo "android_run=$ANDROID_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "desktop_run=$DESKTOP_RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Download matching build artifacts
+        if: steps.runs.outputs.android_run != ''
+        shell: bash
+        env:
+          ANDROID_RUN_ID: ${{ steps.runs.outputs.android_run }}
+          DESKTOP_RUN_ID: ${{ steps.runs.outputs.desktop_run }}
+        run: |
+          set -euo pipefail
+          mkdir -p downloaded/android downloaded/desktop
+          gh run download "$ANDROID_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir downloaded/android
+          gh run download "$DESKTOP_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir downloaded/desktop
+          test -n "$(find downloaded -type f -print -quit)"
+
+      - name: Publish Nightly on main or Stable on version tags
+        if: steps.runs.outputs.android_run != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$HEAD_BRANCH" == "main" ]]; then
+            CHANNEL="Nightly"
+            TAG="nightly"
+            TITLE="Nexora Nightly"
+            IS_PRERELEASE=true
+          else
+            if [[ ! "$HEAD_BRANCH" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Stable releases require a valid vX.Y.Z semantic-version tag."
+              exit 1
+            fi
+            CHANNEL="Stable"
+            TAG="stable"
+            TITLE="Nexora Stable"
+            IS_PRERELEASE=false
+          fi
+
+          OUT="release-assets/$TAG"
+          mkdir -p "$OUT"
+          while IFS= read -r -d '' FILE; do
+            NAME="$(basename "$FILE")"
+            case "$NAME" in
+              "Nexora-$CHANNEL-"*|BUILD-INFO*|Nexora-Windows-Signing-Certificate.cer|Nexora-Linux-Signing-Public-Key.asc)
+                [[ -e "$OUT/$NAME" ]] || cp "$FILE" "$OUT/$NAME"
+                ;;
+            esac
+          done < <(find downloaded -type f -print0)
+
+          mapfile -t PACKAGES < <(find "$OUT" -maxdepth 1 -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -print | sort)
+          if [[ "${#PACKAGES[@]}" -ne 8 ]]; then
+            echo "::error::Expected 8 installers (2 APK, 2 EXE, 2 DEB, 2 AppImage); found ${#PACKAGES[@]}."
+            printf '%s\n' "${PACKAGES[@]}"
+            exit 1
+          fi
+          test -s "$OUT/Nexora-$CHANNEL-Update.json"
+          (
+            cd "$OUT"
+            for PACKAGE in "${PACKAGES[@]}"; do
+              basename "$PACKAGE"
+            done | sort | xargs sha256sum > SHA256SUMS
+          )
+          test -s "$OUT/SHA256SUMS"
+          if [[ "$(wc -l < "$OUT/SHA256SUMS")" -ne 8 ]]; then
+            echo "::error::Release SHA256SUMS must cover exactly eight installers."
+            cat "$OUT/SHA256SUMS"
+            exit 1
+          fi
+
+          PREVIOUS_SHA=""
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            PREVIOUS_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq '.sha')"
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$TARGET_SHA" -F force=true
+          fi
+
+          if [[ -n "$PREVIOUS_SHA" && "$PREVIOUS_SHA" != "$TARGET_SHA" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/compare/$PREVIOUS_SHA...$TARGET_SHA" \
+              --jq '[.commits[] | "- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")"] | .[]' \
+              > "$OUT/RELEASE-NOTES.md"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/commits?sha=$TARGET_SHA&per_page=30" \
+              --jq '.[] | "- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")' \
+              > "$OUT/RELEASE-NOTES.md"
+          fi
+          {
+            echo "## $TITLE"
+            echo
+            echo "Build commit: $TARGET_SHA"
+            echo
+            echo "### Changes"
+            cat "$OUT/RELEASE-NOTES.md"
+          } > "$OUT/RELEASE-NOTES-FINAL.md"
+          mv "$OUT/RELEASE-NOTES-FINAL.md" "$OUT/RELEASE-NOTES.md"
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$OUT/RELEASE-NOTES.md"
+          else
+            if [[ "$IS_PRERELEASE" == true ]]; then
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$TITLE" --notes-file "$OUT/RELEASE-NOTES.md" --prerelease
+            else
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$TITLE" --notes-file "$OUT/RELEASE-NOTES.md"
+            fi
+          fi
+
+          mapfile -t ASSETS < <(find "$OUT" -maxdepth 1 -type f ! -name 'RELEASE-NOTES.md' -print | sort)
+          gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Published $CHANNEL assets for $TARGET_SHA."

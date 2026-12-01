@@ -3,6 +3,7 @@ name: Android App and JNI CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -82,7 +83,7 @@ jobs:
           done
 
           if [[ "$present" -ne "${#credentials[@]}" ]]; then
-            echo "::error::All four Nexora signing secrets are required for Beta and Stable distribution."
+            echo "::error::All four Nexora signing secrets are required for Nightly and Stable distribution."
             exit 1
           fi
 
@@ -111,19 +112,26 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - name: Test, lint and assemble Beta and Stable APKs
+      - name: Test, lint and assemble Nightly and Stable APKs
         working-directory: apps/android
         run: |
+          VERSION_NAME="0.1.0"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?)$ ]]; then
+            VERSION_NAME="${BASH_REMATCH[1]}"
+          fi
           ./gradlew \
             :saf:testDebugUnitTest \
-            :app:testBetaDebugUnitTest \
+            :app:testNightlyDebugUnitTest \
             :app:testStableDebugUnitTest \
             :saf:lintDebug \
             :saf:lintRelease \
-            :app:lintBetaRelease \
+            :app:lintNightlyRelease \
             :app:lintStableRelease \
-            :app:assembleBetaRelease \
+            :app:assembleNightlyRelease \
             :app:assembleStableRelease \
+            -PnexoraVersionCode="$GITHUB_RUN_NUMBER" \
+            -PnexoraVersionName="$VERSION_NAME" \
+            -PnexoraBuildNumber="$GITHUB_RUN_NUMBER" \
             --no-daemon --stacktrace
 
       - name: Print Android Lint reports on failure
@@ -155,7 +163,7 @@ jobs:
 
           EXPECTED_CERT=""
           declare -A SEEN_ABIS=()
-          for CHANNEL in beta stable; do
+          for CHANNEL in nightly stable; do
             OUTPUT_DIR="app/build/outputs/apk/$CHANNEL/release"
             mapfile -t APK_FILES < <(find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.apk' -print | sort)
             if [[ "${#APK_FILES[@]}" -ne 2 ]]; then
@@ -163,9 +171,9 @@ jobs:
               exit 1
             fi
 
-            if [[ "$CHANNEL" == "beta" ]]; then
-              EXPECTED_PACKAGE="com.snowgemm.nexora.beta"
-              CHANNEL_LABEL="Beta"
+            if [[ "$CHANNEL" == "nightly" ]]; then
+              EXPECTED_PACKAGE="com.snowgemm.nexora"
+              CHANNEL_LABEL="Nightly"
             else
               EXPECTED_PACKAGE="com.snowgemm.nexora"
               CHANNEL_LABEL="Stable"
@@ -200,12 +208,12 @@ jobs:
                 echo "::error::Wrong package ID in $APK: $PACKAGE_ID"
                 exit 1
               fi
-              if [[ "$CHANNEL" == "beta" && "$VERSION_NAME" != *"-beta" ]]; then
-                echo "::error::Beta APK version name must end in -beta."
+              if [[ "$CHANNEL" == "nightly" && "$VERSION_NAME" != *"-nightly."* ]]; then
+                echo "::error::Nightly APK version name must include the build number."
                 exit 1
               fi
-              if [[ "$CHANNEL" == "stable" && "$VERSION_NAME" == *"-beta" ]]; then
-                echo "::error::Stable APK must not carry the beta version suffix."
+              if [[ "$CHANNEL" == "stable" && "$VERSION_NAME" == *"-nightly."* ]]; then
+                echo "::error::Stable APK must not carry a Nightly version suffix."
                 exit 1
               fi
 
@@ -221,7 +229,7 @@ jobs:
               if [[ -z "$EXPECTED_CERT" ]]; then
                 EXPECTED_CERT="$CERT_SHA256"
               elif [[ "$CERT_SHA256" != "$EXPECTED_CERT" ]]; then
-                echo "::error::Beta and Stable APKs must use the same signing certificate."
+                echo "::error::Nightly and Stable APKs must use the same signing certificate."
                 exit 1
               fi
 
@@ -243,19 +251,58 @@ jobs:
             sha256sum Nexora-*.apk > SHA256SUMS
           )
 
-      - name: Upload Beta ARM64 APK
+          for CHANNEL in nightly stable; do
+            if [[ "$CHANNEL" == "nightly" ]]; then
+              LABEL="Nightly"
+              RELEASE_TAG="nightly"
+            else
+              LABEL="Stable"
+              RELEASE_TAG="stable"
+            fi
+            APK_ARM="$DIST_DIR/Nexora-$LABEL-arm64-v8a.apk"
+            APK_X64="$DIST_DIR/Nexora-$LABEL-x86_64.apk"
+            BADGING="$("$AAPT" dump badging "$APK_ARM")"
+            VERSION_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+            VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+            jq -n \
+              --arg channel "$CHANNEL" \
+              --arg versionName "$VERSION_NAME" \
+              --arg versionCode "$VERSION_CODE" \
+              --arg commit "$GITHUB_SHA" \
+              --arg armFile "$(basename "$APK_ARM")" \
+              --arg armHash "$(sha256sum "$APK_ARM" | awk '{print $1}')" \
+              --arg armUrl "https://github.com/snowgemm/Nexora/releases/download/$RELEASE_TAG/$(basename "$APK_ARM")" \
+              --arg armSize "$(stat -c '%s' "$APK_ARM")" \
+              --arg x64File "$(basename "$APK_X64")" \
+              --arg x64Hash "$(sha256sum "$APK_X64" | awk '{print $1}')" \
+              --arg x64Url "https://github.com/snowgemm/Nexora/releases/download/$RELEASE_TAG/$(basename "$APK_X64")" \
+              --arg x64Size "$(stat -c '%s' "$APK_X64")" \
+              '{
+                schemaVersion: 1,
+                channel: $channel,
+                versionName: $versionName,
+                versionCode: ($versionCode | tonumber),
+                commit: $commit,
+                assets: {
+                  "arm64-v8a": { file: $armFile, sha256: $armHash, url: $armUrl, sizeBytes: ($armSize | tonumber) },
+                  "x86_64": { file: $x64File, sha256: $x64Hash, url: $x64Url, sizeBytes: ($x64Size | tonumber) }
+                }
+              }' > "$DIST_DIR/Nexora-$LABEL-Update.json"
+          done
+
+      - name: Upload Nightly ARM64 APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: nexora-beta-arm64-v8a-${{ github.sha }}
-          path: dist/nexora/Nexora-Beta-arm64-v8a.apk
+          name: nexora-nightly-arm64-v8a-${{ github.sha }}
+          path: dist/nexora/Nexora-Nightly-arm64-v8a.apk
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload Beta x86_64 APK
+      - name: Upload Nightly x86_64 APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: nexora-beta-x86_64-${{ github.sha }}
-          path: dist/nexora/Nexora-Beta-x86_64.apk
+          name: nexora-nightly-x86_64-${{ github.sha }}
+          path: dist/nexora/Nexora-Nightly-x86_64.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -274,6 +321,22 @@ jobs:
           path: dist/nexora/Nexora-Stable-x86_64.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload Nightly update manifest
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-nightly-update-manifest-${{ github.sha }}
+          path: dist/nexora/Nexora-Nightly-Update.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Stable update manifest
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-stable-update-manifest-${{ github.sha }}
+          path: dist/nexora/Nexora-Stable-Update.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload APK checksums
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

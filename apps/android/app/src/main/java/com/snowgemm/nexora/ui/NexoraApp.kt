@@ -50,6 +50,7 @@ import com.snowgemm.nexora.ui.components.HeroCard
 import com.snowgemm.nexora.ui.components.OperationsCard
 import com.snowgemm.nexora.ui.components.SectionLabel
 import com.snowgemm.nexora.ui.components.StorageCard
+import com.snowgemm.nexora.ui.components.UpdateSettingsCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -542,6 +543,8 @@ fun NexoraApp() {
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Header()
+            SectionLabel("SETTINGS · UPDATE CHANNEL")
+            UpdateSettingsCard(activityContext)
             HeroCard()
             SectionLabel("GAME DETECTION")
             BedrockCard(
