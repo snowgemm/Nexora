@@ -11,8 +11,8 @@ use jni::errors::{Result as JniResult, ThrowRuntimeExAndDefault};
 use jni::objects::{JObject, JString};
 use jni::strings::JNIString;
 use nexora_core::{
-    ArchiveEntryKind, ArchiveLimits, BackupLimits, RestoreEntryDisposition,
-    create_backup, extract_zip, inspect_zip, plan_restore, restore_backup, verify_backup,
+    ArchiveEntryKind, ArchiveLimits, BackupLimits, RestoreEntryDisposition, create_backup,
+    extract_zip, inspect_zip, plan_restore, restore_backup, verify_backup,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -384,7 +384,11 @@ mod tests {
         let response = inspect_world_archive_response(&invalid);
         let value: Value = serde_json::from_str(&response).unwrap();
         assert!(!value["ok"].as_bool().unwrap());
-        assert!(value["error"].as_str().is_some_and(|message| message.contains("ZIP")));
+        assert!(
+            value["error"]
+                .as_str()
+                .is_some_and(|message| message.contains("ZIP"))
+        );
     }
 
     #[test]
