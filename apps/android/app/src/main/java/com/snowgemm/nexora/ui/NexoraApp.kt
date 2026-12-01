@@ -172,19 +172,33 @@ fun NexoraApp() {
                 storageMessage = null
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
+                        val previous = readGrant(context)
                         val grant = SafPersistedGrant.persist(
                             resolver = context.contentResolver,
                             selection = selection,
                             requireRead = true,
                             requireTree = true
                         )
+                        var accepted = false
                         try {
                             val entryCount = SafTreeGateway(context, grant).listChildren().size
                             saveGrant(context, grant.uriString, grant.modeFlags)
+                            accepted = true
+                            previous?.takeIf { it.first != grant.uriString }?.let { old ->
+                                runCatching {
+                                    context.contentResolver.releasePersistableUriPermission(
+                                        android.net.Uri.parse(old.first),
+                                        old.second
+                                    )
+                                }
+                            }
                             entryCount
-                        } catch (failure: Exception) {
-                            runCatching { grant.release(context.contentResolver) }
-                            throw failure
+                        } finally {
+                            // Keep an existing grant when the user reselects the same folder
+                            // but the provider temporarily fails validation.
+                            if (!accepted && previous?.first != grant.uriString) {
+                                runCatching { grant.release(context.contentResolver) }
+                            }
                         }
                     }
                 }
@@ -237,7 +251,9 @@ fun NexoraApp() {
                             }
                             entryCount
                         } finally {
-                            if (!accepted) {
+                            // Do not revoke the active grant if this was a failed revalidation
+                            // of the same tree URI.
+                            if (!accepted && previous?.first != grant.uriString) {
                                 runCatching { grant.release(context.contentResolver) }
                             }
                         }
