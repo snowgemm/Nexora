@@ -132,6 +132,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Audit LeviLauncher-Android Apache-2.0 source modules; reviewed archive extraction, filesystem assumptions and package manager coupling. No unsafe module was copied.
 - [x] Add accessible world-library search/sort.
 - [ ] Build first-run onboarding for game detection, SAF access and first backup.
+- [ ] Add a clear storage-access explanation and settings status. Keep SAF as the default; evaluate optional `MANAGE_EXTERNAL_STORAGE` only if broad file-management is essential, policy-eligible and technically justified. Never make it mandatory or imply it unlocks `Android/data` or another app's private data.
 - [ ] Add a DocumentsProvider test harness and physical-device SAF validation.
 - [ ] Add optional offline diagnostics and crash-report export.
 - [x] Establish vector icons, design tokens, motion guidelines and optional sound policy.
