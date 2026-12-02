@@ -1,0 +1,147 @@
+package com.snowgemm.nexora.runtime
+
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.UUID
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class BedrockRuntimeActivityTest {
+    @Test
+    fun nativeHostRendersProcessesInputAndSurvivesPauseResumeAndShutdown() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val instanceId = UUID.randomUUID().toString()
+        val instanceRoot = File(context.filesDir, "bedrock/instances/$instanceId")
+        val sessionFile = File(instanceRoot, "logs/runtime-session.json")
+        val intent = Intent(context, BedrockRuntimeActivity::class.java)
+            .putExtra(BedrockRuntimeActivity.EXTRA_INSTANCE_ID, instanceId)
+
+        val scenario = ActivityScenario.launch<BedrockRuntimeActivity>(intent)
+        try {
+            val initial = awaitSession(sessionFile) {
+                it.optInt("surfaceWidth") > 0 &&
+                    it.optInt("surfaceHeight") > 0 &&
+                    it.optLong("frames") > 0 &&
+                    it.optBoolean("resumed")
+            }
+
+            assertEquals(1, initial.getInt("schemaVersion"))
+            assertEquals(instanceId, initial.getString("instanceId"))
+            assertEquals(
+                File(instanceRoot, "game-data").canonicalPath,
+                File(initial.getString("gameDataPath")).canonicalPath
+            )
+
+            var touchPoint = floatArrayOf(0f, 0f)
+            scenario.onActivity { activity ->
+                val view = activity.window.decorView
+                assertTrue(
+                    "Runtime view must have a visible surface.",
+                    view.width > 0 && view.height > 0
+                )
+                val location = IntArray(2)
+                view.getLocationOnScreen(location)
+                touchPoint = floatArrayOf(
+                    location[0] + view.width / 2f,
+                    location[1] + view.height / 2f
+                )
+            }
+
+            val downTime = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(
+                downTime,
+                downTime,
+                MotionEvent.ACTION_DOWN,
+                touchPoint[0],
+                touchPoint[1],
+                0
+            )
+            try {
+                instrumentation.sendPointerSync(down)
+            } finally {
+                down.recycle()
+            }
+
+            val up = MotionEvent.obtain(
+                downTime,
+                SystemClock.uptimeMillis(),
+                MotionEvent.ACTION_UP,
+                touchPoint[0],
+                touchPoint[1],
+                0
+            )
+            try {
+                instrumentation.sendPointerSync(up)
+            } finally {
+                up.recycle()
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_A)
+
+            val withInput = awaitSession(sessionFile) {
+                it.optLong("touchEvents") >= 2 && it.optLong("keyEvents") >= 1
+            }
+            assertTrue(withInput.getLong("frames") > 0)
+
+            scenario.moveToState(Lifecycle.State.CREATED)
+            val paused = awaitSession(sessionFile) {
+                !it.optBoolean("resumed", true)
+            }
+            assertTrue(
+                paused.getString("phase") in setOf("paused", "surface-stopped")
+            )
+
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            val resumed = awaitSession(sessionFile) {
+                it.optBoolean("resumed") &&
+                    it.optInt("surfaceWidth") > 0 &&
+                    it.optInt("surfaceHeight") > 0
+            }
+            assertTrue(resumed.getLong("frames") >= withInput.getLong("frames"))
+        } finally {
+            scenario.close()
+        }
+
+        val stopped = awaitSession(sessionFile) {
+            it.optString("phase") == "stopped"
+        }
+        assertEquals(instanceId, stopped.getString("instanceId"))
+        assertFalse(stopped.getBoolean("resumed"))
+    }
+
+    private fun awaitSession(
+        file: File,
+        timeoutMs: Long = 15_000,
+        predicate: (JSONObject) -> Boolean
+    ): JSONObject {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        var lastContents = "session file not created"
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (file.isFile) {
+                val snapshot = runCatching {
+                    JSONObject(file.readText())
+                }.getOrNull()
+                if (snapshot != null) {
+                    lastContents = snapshot.toString()
+                    if (predicate(snapshot)) return snapshot
+                }
+            }
+            Thread.sleep(100)
+        }
+        throw AssertionError("Timed out waiting for runtime session state: $lastContents")
+    }
+}

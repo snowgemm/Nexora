@@ -37,7 +37,7 @@ jobs:
   android:
     name: Android app, SAF and Rust JNI
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: 1.100.1
     steps:
@@ -59,7 +59,7 @@ jobs:
 
       - name: Install Android SDK and NDK
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" "emulator" "system-images;android-35;google_apis;x86_64"
           NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           test -d "$NDK_HOME"
           echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
@@ -149,6 +149,57 @@ jobs:
             -PnexoraVersionName="$VERSION_NAME" \
             -PnexoraBuildNumber="$GITHUB_RUN_NUMBER" \
             --no-daemon --stacktrace
+
+      - name: Create and boot Android 35 x86_64 emulator
+        run: |
+          set -euo pipefail
+          AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          EMULATOR="$ANDROID_HOME/emulator/emulator"
+          test -x "$AVDMANAGER"
+          test -x "$EMULATOR"
+
+          echo "no" | "$AVDMANAGER" create avd \
+            -n nexora-ci \
+            -k "system-images;android-35;google_apis;x86_64" \
+            -d pixel_2 \
+            --force
+
+          "$EMULATOR" -avd nexora-ci \
+            -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot -no-metrics \
+            > "$RUNNER_TEMP/nexora-emulator.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/nexora-emulator.pid"
+
+          adb wait-for-device
+          booted=false
+          for attempt in $(seq 1 180); do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then
+              booted=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$booted" != true ]]; then
+            tail -n 120 "$RUNNER_TEMP/nexora-emulator.log" || true
+            echo "::error::Android emulator did not finish booting."
+            exit 1
+          fi
+
+          adb shell wm dismiss-keyguard || true
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+
+      - name: Run GameActivity host instrumentation tests
+        working-directory: apps/android
+        run: ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
+
+      - name: Capture emulator diagnostics on failure
+        if: failure()
+        run: |
+          adb logcat -d -v threadtime > "$RUNNER_TEMP/nexora-emulator-logcat.txt" || true
+          tail -n 400 "$RUNNER_TEMP/nexora-emulator-logcat.txt" || true
+          tail -n 160 "$RUNNER_TEMP/nexora-emulator.log" || true
 
       - name: Assemble unsigned debug APKs for pull requests
         if: github.event_name == 'pull_request'

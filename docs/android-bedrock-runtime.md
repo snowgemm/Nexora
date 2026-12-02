@@ -156,11 +156,12 @@ The reviewed LeviLauncher build uses separate Minecraft Java facade sources, a G
 - [x] Expose the prototype through a debug-only Home card; release builds do not expose the action.
 - [x] Build with AndroidX GameActivity 4.4.2, Prefab static glue and a 16 KiB-compatible linker page-size setting.
 - [ ] Run the host on an ARM64 emulator/device. Validate the surface, touch/key counters, pause/resume, landscape rotation, process recreation and clean shutdown.
-- [ ] Add an instrumented placeholder-host test that verifies runtime-session output and per-instance file routing on a device.
+- [x] Add an instrumented host test that verifies the native surface, session JSON, per-instance paths, touch/key input, pause/resume and shutdown.
+- [ ] Run the host test on a physical ARM64 device; CI emulator coverage is x86_64 and is not an ARM64 device substitute.
 
-The current host proves that Nexora can package a native GameActivity entry point and prepare app-private instance paths at build time. It does not yet prove runtime execution on an emulator/device. The software renderer is a test screen only and is not a renderer for Minecraft.
+The automated host test checks native surface creation, input delivery, lifecycle transitions and instance-scoped session logging on an Android x86_64 emulator. Physical ARM64 validation remains a separate gate. The software renderer is a test screen only and is not a renderer for Minecraft.
 
-**Gate:** placeholder surface and input/lifecycle behavior pass on a physical ARM64 device or a reproducible emulator run. No real Minecraft Play action is exposed before this gate passes.
+**Gate:** the automated emulator test passes and the same surface/input/lifecycle path is verified on a physical ARM64 device. No real Minecraft Play action is exposed before the ARM64 device gate passes.
 
 ### Milestone B — Official source snapshot and compatibility
 
