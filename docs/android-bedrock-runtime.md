@@ -1,6 +1,6 @@
 # Android Bedrock In-Process Runtime
 
-**Status:** Milestone A GameActivity host prototype implemented; emulator test execution is pending. Milestone B local installed-source snapshot capture is implemented; physical ARM64 validation and the version-specific runtime adapter remain pending. Real Minecraft runtime hosting has not started.  
+**Status:** Milestone A GameActivity host prototype implemented and passed on the Android 35 x86_64 CI emulator on 2026-12-02 (native surface, input, pause/resume and shutdown). Physical ARM64 validation remains pending. Milestone B local installed-source snapshot capture is implemented; entitlement policy and version-specific compatibility remain pending. Real Minecraft runtime hosting has not started.  
 **Reviewed:** 2026-12-02.  
 **Decision:** make an app-owned Bedrock runtime the long-term Android launch path, with isolated per-instance data. Keep the existing external-app launch as a compatibility fallback until the internal runtime passes real-device tests.
 
@@ -159,9 +159,9 @@ The reviewed LeviLauncher build uses separate Minecraft Java facade sources, a G
 - [x] Route native runtime-session diagnostics to the selected instance's private logs.
 - [x] Expose the prototype through a debug-only Home card; release builds do not expose the action.
 - [x] Build with AndroidX GameActivity 4.4.2, Prefab static glue and a 16 KiB-compatible linker page-size setting.
-- [ ] Run the host on an ARM64 emulator/device. Validate the surface, touch/key counters, pause/resume, landscape rotation, process recreation and clean shutdown.
+- [x] Run the host on the Android 35 x86_64 CI emulator and verify the native surface, touch/key counters, pause/resume and clean shutdown.
 - [x] Add an instrumented host test that verifies the native surface, session JSON, per-instance paths, touch/key input, pause/resume and shutdown.
-- [ ] Run the host test on a physical ARM64 device; CI emulator coverage is x86_64 and is not an ARM64 device substitute.
+- [ ] Run the host on a physical ARM64 device; validate touch/key counters, pause/resume, landscape rotation, process recreation and clean shutdown.
 
 The automated host test checks native surface creation, input delivery, lifecycle transitions and instance-scoped session logging on an Android x86_64 emulator. Physical ARM64 validation remains a separate gate. The software renderer is a test screen only and is not a renderer for Minecraft.
 

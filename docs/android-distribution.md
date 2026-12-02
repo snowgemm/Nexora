@@ -22,6 +22,12 @@ Nightly follows successful main builds. Stable is published from version tags su
 
 Android Stable exposes the Receive Nightly Updates switch in the Settings section. The updater checks the selected channel on startup and on manual request, selects the device ABI, validates the release manifest and download URL, limits package size, verifies SHA-256 and checks the APK package identity and signer against the installed app. Android Package Installer performs final installation and requires user confirmation. Nexora does not silently install packages.
 
+## Runtime Lab test build
+
+After the GameActivity instrumentation test passes, Android CI also uploads a separate **Nightly Debug Runtime Lab** artifact. It contains ARM64 and x86_64 APKs with the application ID `com.snowgemm.nexora.debug`; this suffix lets the debug app coexist with the normal `com.snowgemm.nexora` release installation. The artifact is attached to the successful Actions run for seven days and is not published as a GitHub Release asset.
+
+Use the ARM64 APK only for manual physical-device validation of the GameActivity host prototype. The Home screen exposes **Native Runtime Lab** in this Debug build. The renderer is a Nexora-owned test placeholder: the APK contains no Minecraft code, game files, or Bedrock runtime adapter and cannot launch Minecraft.
+
 ## Build locally
 
 From apps/android, after building JNI libraries from the repository root:

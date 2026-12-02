@@ -294,6 +294,20 @@ jobs:
         working-directory: apps/android
         run: ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
 
+      - name: Assemble Nightly Runtime Lab debug APKs
+        if: github.event_name != 'pull_request' && steps.emulator_boot.outcome == 'success' && steps.emulator_test.outcome == 'success'
+        working-directory: apps/android
+        run: |
+          VERSION_NAME="0.1.0"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?)$ ]]; then
+            VERSION_NAME="${BASH_REMATCH[1]}"
+          fi
+          ./gradlew :app:assembleNightlyDebug \
+            -PnexoraVersionCode="$GITHUB_RUN_NUMBER" \
+            -PnexoraVersionName="$VERSION_NAME" \
+            -PnexoraBuildNumber="$GITHUB_RUN_NUMBER" \
+            --no-daemon --stacktrace
+
       - name: Capture emulator diagnostics
         if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure')
         shell: bash
@@ -559,6 +573,105 @@ jobs:
                 }
               }' > "$DIST_DIR/Nexora-$LABEL-Update.json"
           done
+
+      - name: Verify Nightly Runtime Lab debug APKs
+        if: github.event_name != 'pull_request' && steps.emulator_boot.outcome == 'success' && steps.emulator_test.outcome == 'success'
+        working-directory: apps/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          OUTPUT_DIR="app/build/outputs/apk/nightly/debug"
+          DIST_DIR="../../dist/nexora-runtime-lab"
+          mkdir -p "$DIST_DIR"
+          mapfile -t APK_FILES < <(find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.apk' -print | sort)
+          if [[ "${#APK_FILES[@]}" -ne 2 ]]; then
+            echo "::error::Expected two Nightly Debug ABI APKs for Runtime Lab; found ${#APK_FILES[@]}."
+            exit 1
+          fi
+
+          declare -A SEEN_ABIS=()
+          for APK in "${APK_FILES[@]}"; do
+            BADGING="$("$AAPT" dump badging "$APK")"
+            PACKAGE_ID="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+            VERSION_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+            if [[ "$PACKAGE_ID" != "com.snowgemm.nexora.debug" ]]; then
+              echo "::error::Runtime Lab APK must use the side-by-side debug package ID; found $PACKAGE_ID."
+              exit 1
+            fi
+            if [[ "$VERSION_NAME" != *"-nightly."* ]]; then
+              echo "::error::Runtime Lab APK must carry its Nightly build number."
+              exit 1
+            fi
+
+            mapfile -t APK_ABIS < <(
+              unzip -Z1 "$APK" |
+                awk -F/ '$1 == "lib" && $3 == "libnexora_runtime.so" { print $2 }' |
+                sort -u
+            )
+            if [[ "${#APK_ABIS[@]}" -ne 1 ]]; then
+              echo "::error::Runtime Lab APK must contain exactly one runtime ABI: $APK"
+              exit 1
+            fi
+            ABI="${APK_ABIS[0]}"
+            if [[ "$ABI" != "arm64-v8a" && "$ABI" != "x86_64" ]]; then
+              echo "::error::Unexpected Runtime Lab ABI: $ABI"
+              exit 1
+            fi
+            if [[ -n "${SEEN_ABIS["$ABI"]:-}" ]]; then
+              echo "::error::Duplicate Runtime Lab APK for $ABI."
+              exit 1
+            fi
+            SEEN_ABIS["$ABI"]=1
+
+            mapfile -t FFI_ABIS < <(
+              unzip -Z1 "$APK" |
+                awk -F/ '$1 == "lib" && $3 == "libnexora_android_ffi.so" { print $2 }' |
+                sort -u
+            )
+            if [[ "${#FFI_ABIS[@]}" -ne 1 || "${FFI_ABIS[0]}" != "$ABI" ]]; then
+              echo "::error::Runtime Lab APK has a mismatched Rust JNI ABI: $APK"
+              exit 1
+            fi
+            if ! "$APKSIGNER" verify --verbose "$APK" >/dev/null 2>&1; then
+              echo "::error::Runtime Lab APK signature verification failed: $APK"
+              exit 1
+            fi
+
+            cp "$APK" "$DIST_DIR/Nexora-Runtime-Lab-$ABI.apk"
+            echo "Verified Runtime Lab / $ABI ($VERSION_NAME)"
+          done
+
+          for ABI in arm64-v8a x86_64; do
+            if [[ -z "${SEEN_ABIS["$ABI"]:-}" ]]; then
+              echo "::error::Missing Runtime Lab APK for $ABI."
+              exit 1
+            fi
+          done
+
+          cat > "$DIST_DIR/README.txt" <<'EOF'
+          Nexora Runtime Lab — Nightly Debug build
+
+          Package ID: com.snowgemm.nexora.debug
+          Purpose: manual validation of Nexora's GameActivity host prototype.
+          This build contains a Nexora-owned native test renderer, not Minecraft.
+          It does not include Minecraft APKs, libraries, assets or a Bedrock runtime adapter.
+
+          Install the ARM64 APK on a compatible ARM64 Android device. The .debug package
+          ID allows it to be installed alongside the normal Nexora release app.
+          Open Home > Native Runtime Lab to launch the test host. Exercise touch input,
+          keyboard input where available, app background/resume and landscape rotation.
+          EOF
+
+      - name: Upload Runtime Lab debug artifacts
+        if: github.event_name != 'pull_request' && steps.emulator_boot.outcome == 'success' && steps.emulator_test.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-runtime-lab-debug-${{ github.sha }}
+          path: dist/nexora-runtime-lab/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Nightly ARM64 APK
         if: github.event_name != 'pull_request'

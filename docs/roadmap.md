@@ -139,7 +139,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Capture installed Bedrock base/split APKs into Nexora private storage using atomic staging, version/signer consistency checks, per-file SHA-256 hashes and a content-addressed manifest.
 - [ ] Define and verify the official-source/entitlement policy; package metadata and signer hashes alone are not purchase verification.
 - [x] Add an Activity-scoped AppCompat theme for the host without changing the main app theme.
-- [ ] Run the GameActivity host on an ARM64 emulator/device and validate touch/key counters, pause/resume, rotation, process recreation and clean shutdown.
+- [x] Pass the GameActivity host instrumentation test on the Android 35 x86_64 CI emulator; native surface, touch/key input, pause/resume and shutdown are verified.
 - [x] Add an instrumented GameActivity host test for native surface/session output, per-instance routing, touch/key input, pause/resume and shutdown.
 - [ ] Run and validate the host on a physical ARM64 device; CI emulator runs cover x86_64 only.
 - [x] Snapshot the official installed Minecraft base/split APKs into an app-private, hash-verified source store without installing another Android package.
