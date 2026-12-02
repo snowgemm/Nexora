@@ -109,9 +109,12 @@ class BedrockRuntimeActivityTest {
             val resumed = awaitSession(sessionFile) {
                 it.optBoolean("resumed") &&
                     it.optInt("surfaceWidth") > 0 &&
-                    it.optInt("surfaceHeight") > 0
+                    it.optInt("surfaceHeight") > 0 &&
+                    it.optLong("frames") > 0
             }
-            assertTrue(resumed.getLong("frames") >= withInput.getLong("frames"))
+            // ActivityScenario may recreate the Activity/native loop. Frame counts
+            // belong to one native loop and are not expected to survive recreation.
+            assertTrue(resumed.getLong("frames") > 0)
         } finally {
             scenario.close()
         }
