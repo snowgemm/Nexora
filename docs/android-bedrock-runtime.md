@@ -37,6 +37,28 @@ This is not achieved by putting a launcher screen in front of the normal Minecra
 - [Cinnabar Android notes](https://github.com/cinnabar-mc/cinnabar/blob/dev/docs/android.md).
 - [Starling Android project](https://github.com/starling-client/starling).
 
+### 2.1 Hosted-package proof of concept: KafkaLauncher
+
+A second reference was audited on 2026-12-02: [KafkaLauncher](https://github.com/EnderNebula/KafkaLauncher), an Apache-2.0 proof of concept. Its README and source describe a different path from LeviLauncher's Java facade:
+
+- It declares a host-owned Activity using Minecraft's original class name and uses a custom Android `AppComponentFactory` to instantiate the real Activity class through the installed Minecraft package's class loader.
+- It obtains the package context with `CONTEXT_INCLUDE_CODE | CONTEXT_IGNORE_SECURITY`, then adapts the hosted Activity's class-loader, assets, resources and base context.
+- It provides a same-name native-library forwarder that finds and forwards to Minecraft's native Activity entrypoint after the actual game library is loaded.
+- Its published scope is narrow: Minecraft Bedrock `1.21.51.02`, `arm64-v8a`, Android 12+ assumptions. It is a proof of concept, not a general runtime adapter.
+
+**Decision for Nexora:** retain this as a research candidate, not a production dependency or code-copy target. The approach may reduce Java-facade reimplementation, but it executes code from another installed package inside Nexora's process and relies on sensitive class-loader/context behavior. Android explicitly warns that `CONTEXT_IGNORE_SECURITY` and `CONTEXT_INCLUDE_CODE` require extreme care; a package name by itself is not an identity check. Any future prototype must first pin and verify the expected signing identity, establish the supported installed game version and ABI, and demonstrate that the original official entitlement/licensing path still works. Installer package metadata is not proof of purchase.
+
+The Kafka native forwarder is also not interchangeable with Nexora's current GameActivity placeholder. Its forwarding target and lifecycle contract must be verified against the exact Android Activity/native entrypoint used by the installed Minecraft build. Do not merge its ELF lookup, inline hooks, chat probes, storage symlink behavior or all-files permission assumptions into Nexora.
+
+Primary references:
+- [KafkaLauncher README](https://github.com/EnderNebula/KafkaLauncher)
+- [Kafka AppComponentFactory](https://github.com/EnderNebula/KafkaLauncher/blob/main/app/src/main/java/com/aruked/kafkalauncher/KafkaAppComponentFactory.java)
+- [Kafka hosted Application/context adapter](https://github.com/EnderNebula/KafkaLauncher/blob/main/app/src/main/java/com/aruked/kafkalauncher/KafkaApplication.java)
+- [Kafka native entrypoint forwarder](https://github.com/EnderNebula/KafkaLauncher/blob/main/app/src/main/cpp/minecraftpe_forwarder.c)
+- [Android Context API](https://developer.android.com/reference/android/content/Context)
+- [Android AppComponentFactory API](https://developer.android.com/reference/android/app/AppComponentFactory)
+- [Android security risks of createPackageContext](https://developer.android.com/privacy-and-security/risks/create-package-context)
+
 ## 3. Runtime architecture
 
 Planned logical layout:

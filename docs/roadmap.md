@@ -143,6 +143,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add an instrumented GameActivity host test for native surface/session output, per-instance routing, touch/key input, pause/resume and shutdown.
 - [ ] Run and validate the host on a physical ARM64 device; CI emulator runs cover x86_64 only.
 - [x] Resolve the official installed Minecraft package as an in-place source; inspection creates no APK copy or extra download.
+- [ ] Prototype and compare a version-specific hosted-Minecraft Activity/class-loader bridge against a Nexora-owned GameActivity facade on one officially installed ARM64 build; verify package identity, original entitlement behavior, native entrypoint compatibility and zero full-APK duplication.
 - [ ] Implement a versioned Bedrock Java/JNI facade and native dependency loader for one supported ARM64 game version; preserve official-source and entitlement checks.
 - [ ] Route the hosted runtime's game-data APIs to per-instance Nexora storage and connect the World/Pack/Backup managers directly to those roots.
 - [ ] Validate a licensed Minecraft build on a physical ARM64 Android device, including start, render, input, pause/resume, clean shutdown, world create/reopen/export and instance isolation.
