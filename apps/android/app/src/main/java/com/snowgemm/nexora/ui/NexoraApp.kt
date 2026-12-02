@@ -1,6 +1,5 @@
 package com.snowgemm.nexora.ui
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -129,10 +128,10 @@ internal fun NexoraApp(
     var bedrockStatus by remember { mutableStateOf<BedrockInstallationStatus?>(null) }
     var isCheckingBedrock by remember { mutableStateOf(false) }
     var bedrockCheckError by remember { mutableStateOf<String?>(null) }
-    var bedrockLaunchError by remember { mutableStateOf<String?>(null) }
     var isInspectingBedrockSource by remember { mutableStateOf(false) }
     var bedrockSourceStatus by remember { mutableStateOf<String?>(null) }
     var bedrockSourceError by remember { mutableStateOf<String?>(null) }
+    var runtimeLabError by remember { mutableStateOf<String?>(null) }
     var activeBedrockInspectionCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
     var worldsFolderConnected by remember { mutableStateOf(false) }
     var isConnectingWorldsFolder by remember { mutableStateOf(false) }
@@ -609,28 +608,9 @@ internal fun NexoraApp(
         }
     }
 
-    fun openBedrock() {
-        bedrockLaunchError = null
-        val launchIntent = activityContext.packageManager.getLaunchIntentForPackage(
-            BedrockInstallationDetector.PACKAGE_NAME
-        )
-        if (launchIntent == null) {
-            bedrockLaunchError = "Android could not find a launchable Minecraft activity. Check the installation again."
-            return
-        }
-        try {
-            activityContext.startActivity(launchIntent)
-        } catch (_: ActivityNotFoundException) {
-            bedrockLaunchError = "Minecraft is no longer available to open. Check the installation again."
-        } catch (_: SecurityException) {
-            bedrockLaunchError = "Android blocked the request to open Minecraft."
-        }
-    }
-
     suspend fun refreshBedrockStatus() {
         isCheckingBedrock = true
         bedrockCheckError = null
-        bedrockLaunchError = null
         try {
             bedrockStatus = withContext(Dispatchers.IO) {
                 operations.detectBedrockInstallation()
@@ -801,11 +781,9 @@ internal fun NexoraApp(
                         isBusy = isOperationRunning || isScanningWorlds ||
                             isConnectingWorldsFolder || isDisconnectingWorldsFolder,
                         error = bedrockCheckError,
-                        launchError = bedrockLaunchError,
                         isInspectingSource = isInspectingBedrockSource,
                         sourceStatus = bedrockSourceStatus,
                         sourceError = bedrockSourceError,
-                        onOpen = ::openBedrock,
                         onInspectSource = ::inspectBedrockSource,
                         onCheckAgain = { scope.launch { refreshBedrockStatus() } }
                     )
@@ -820,11 +798,18 @@ internal fun NexoraApp(
                                         BedrockRuntimeActivity.createIntent(activityContext, instanceId)
                                     )
                                 } catch (failure: Exception) {
-                                    bedrockLaunchError = failure.message
+                                    runtimeLabError = failure.message
                                         ?: "Could not open the runtime test host."
                                 }
                             }
                         )
+                        runtimeLabError?.let { message ->
+                            Text(
+                                text = message,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                     if (showSetupGuide) {
                         val installedBedrock = bedrockStatus as? BedrockInstallationStatus.Installed

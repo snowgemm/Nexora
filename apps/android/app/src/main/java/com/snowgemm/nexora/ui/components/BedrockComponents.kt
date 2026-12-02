@@ -37,11 +37,9 @@ internal fun BedrockCard(
     isChecking: Boolean,
     isBusy: Boolean,
     error: String?,
-    launchError: String?,
     isInspectingSource: Boolean,
     sourceStatus: String?,
     sourceError: String?,
-    onOpen: () -> Unit,
     onInspectSource: () -> Unit,
     onCheckAgain: () -> Unit
 ) {
@@ -87,12 +85,17 @@ internal fun BedrockCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
-                    onClick = onOpen,
-                    enabled = !isChecking && !isInspectingSource,
+                    onClick = {},
+                    enabled = false,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Open Minecraft (external)")
+                    Text("Play in Nexora")
                 }
+                Text(
+                    text = "The in-process Bedrock runtime is not ready yet. When enabled, Play will start Minecraft inside Nexora and will not open the separate Minecraft app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 if (isInspectingSource) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -118,13 +121,6 @@ internal fun BedrockCard(
             if (error != null) {
                 Text(
                     text = error,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            if (launchError != null) {
-                Text(
-                    text = launchError,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )

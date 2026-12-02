@@ -31,7 +31,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Prove split-package inspection and PackageInstaller hand-off with a harmless test app.
 - [ ] Test SAF permissions and storage behavior on Android 11+ devices.
 - [ ] Verify Bedrock content directory access and world/pack import/export without broad storage access.
-- [ ] Verify licensed Bedrock detection/launch hand-off on a real Android device.
+- [ ] Verify licensed Bedrock detection and in-process launch inside Nexora's own Activity on a real Android device; never use the standalone Minecraft launch Activity as fallback.
 - [ ] Verify Microsoft Store/GDK/UWP Bedrock detection and activation on Windows.
 
 **Exit criteria:** each platform has a tested feasibility report; no provider is designed around assumptions.

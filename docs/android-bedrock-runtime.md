@@ -2,7 +2,7 @@
 
 **Status:** Milestone A GameActivity host prototype implemented and passed on the Android 35 x86_64 CI emulator on 2026-12-02 (native surface, input, pause/resume and shutdown). Physical ARM64 validation remains pending. Milestone B installed-source inspection is metadata-only and does not duplicate APK files; physical ARM64 runtime-path validation, entitlement policy and version-specific compatibility remain pending. Real Minecraft runtime hosting has not started.  
 **Reviewed:** 2026-12-02.  
-**Decision:** make an app-owned Bedrock runtime the long-term Android launch path, with isolated per-instance data. Keep the existing external-app launch as a compatibility fallback until the internal runtime passes real-device tests.
+**Decision:** Bedrock Play must run inside a Nexora-owned Activity with isolated per-instance data. The standalone official Minecraft app remains installed as the game source and for legitimate platform ownership/entitlement; Nexora must not launch its separate Activity as a fallback. Keep Play disabled until the in-process runtime passes its compatibility and real-device gates.
 
 ## 1. User outcome
 
@@ -84,7 +84,7 @@ Do not host, redistribute, patch, crack or bundle Minecraft APKs, libraries or a
 3. Resolve the instance's data, cache, screenshot, log and content paths.
 4. Create or migrate the instance folders using bounded, transactional filesystem operations.
 5. Build an explicit runtime launch request; do not pass arbitrary untrusted paths through Intent extras.
-6. Start the Nexora-owned game host Activity.
+6. Start the Nexora-owned game host Activity. Never call `getLaunchIntentForPackage("com.mojang.minecraftpe")` for the Play action; that would switch to the external Minecraft app.
 7. Load dependencies in a verified order, construct game resources from the original installed base/split APK paths, initialize the version-specific Java/JNI facade, then enter Bedrock's native entry point.
 8. Report launch milestones and structured failures to Nexora. Never report “Ready” until the native game surface is running.
 
@@ -123,6 +123,7 @@ App-private instance data is removed when Nexora is uninstalled. Nexora must exp
 - Only one Bedrock runtime instance should be active in the Nexora process at a time. Switching version means normal shutdown followed by a clean runtime restart; never load two different libminecraftpe.so builds into the same process and hope their global native state is isolated.
 - Instance isolation applies to mutable game data and configuration. It does not create separate Android UIDs or Android application packages.
 - Android app package identity remains com.snowgemm.nexora; the in-process game is not independently installed in the Android app drawer.
+- A Play action must never fall back to the official Minecraft launcher Activity. If runtime preparation fails, Nexora returns to its own UI with a diagnostic and leaves Minecraft installed and unchanged.
 - The standalone Google Play Minecraft app remains a distinct installation and data sandbox.
 - The runtime host must not fake ownership, modify the official source APK, disable license checks, or replace Android package verification.
 - Native mods and shader loaders are out of scope for the first runtime milestone. Add them only after base game launch, lifecycle, storage and backup are stable.
@@ -164,7 +165,7 @@ The reviewed LeviLauncher build uses separate Minecraft Java facade sources, a G
 
 The automated host test checks native surface creation, input delivery, lifecycle transitions and instance-scoped session logging on an Android x86_64 emulator. Physical ARM64 validation remains a separate gate. The software renderer is a test screen only and is not a renderer for Minecraft.
 
-**Gate:** the automated emulator test passes and the same surface/input/lifecycle path is verified on a physical ARM64 device. No real Minecraft Play action is exposed before the ARM64 device gate passes.
+**Gate:** the automated emulator test passes and the same surface/input/lifecycle path is verified on a physical ARM64 device. No real Minecraft Play action is exposed before the ARM64 device gate and the version-specific Java/JNI compatibility gate pass.
 
 ### Milestone B — Installed source inspection and compatibility
 

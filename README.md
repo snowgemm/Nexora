@@ -6,7 +6,7 @@
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. It aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation and licensing constraints.
 
-> **Project status: foundation / pre-alpha.** The shared Rust core currently provides typed installation models, SQLite metadata persistence, file hashing, bounded ZIP inspection and a manifest-backed backup/verification/restore engine. The Android app has a Compose shell, SAF storage access, Bedrock package detection, bounded world-folder scanning, world search/sort, APK/split-set preflight and an in-app APK updater. Java/Bedrock installation providers, Java runtime management, game launch and the full desktop launcher remain under development. Device and DocumentsProvider validation remain open.
+> **Project status: foundation / pre-alpha.** The shared Rust core currently provides typed installation models, SQLite metadata persistence, file hashing, bounded ZIP inspection and a manifest-backed backup/verification/restore engine. The Android app has a Compose shell, SAF storage access, Bedrock package detection, bounded world-folder scanning, world search/sort, APK/split-set preflight and an in-app APK updater. Java/Bedrock installation providers, Java runtime management, the in-process Bedrock runtime and the full desktop launcher remain under development. Device and DocumentsProvider validation remain open.
 
 ## Release channels
 
@@ -38,7 +38,7 @@ The Rust core exposes portable domain logic. Android framework operations remain
 
 ## Current implementation
 
-The Android app can detect and open an already-installed Bedrock package after an explicit user action, scan a user-selected worlds folder, search and sort discovered worlds, import and export validated .mcworld archives, inspect APK and split-set metadata, and create, verify or restore Nexora backup archives. It does not install Minecraft or access Minecraft private app data.
+The Android app can detect and inspect an already-installed Bedrock package without copying its APKs, scan a user-selected worlds folder, search and sort discovered worlds, import and export validated .mcworld archives, inspect APK and split-set metadata, and create, verify or restore Nexora backup archives. It does not install Minecraft or access Minecraft private app data.
 
 The Android shell has Home, Library, Tools and Settings navigation with custom vector icons and restrained selection motion. The visual system uses warm light surfaces, deep navy dark surfaces, amber/teal accents and no gradients.
 
