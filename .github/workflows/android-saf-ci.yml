@@ -59,7 +59,7 @@ jobs:
 
       - name: Install Android SDK and NDK
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           test -d "$NDK_HOME"
           echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
@@ -212,6 +212,30 @@ jobs:
             "$LLVM_NM" -D --defined-only "$LIB" | grep -Fq "Java_com_snowgemm_nexora_core_NexoraNative_nativeExtractWorldArchive"
           done
 
+          mapfile -t RUNTIME_LIBS < <(
+            find app/build/intermediates -type f -name "libnexora_runtime.so" -print | sort -u
+          )
+          if [[ "${#RUNTIME_LIBS[@]}" -eq 0 ]]; then
+            echo "::error::GameActivity native runtime library was not built."
+            exit 1
+          fi
+          RUNTIME_SYMBOLS_FILE="$(mktemp)"
+          for RUNTIME_LIB in "${RUNTIME_LIBS[@]}"; do
+            "$LLVM_NM" -D --defined-only "$RUNTIME_LIB" > "$RUNTIME_SYMBOLS_FILE"
+            if ! grep -F "Java_com_snowgemm_nexora_runtime_BedrockRuntimeActivity_nativeSetInstanceStorage" "$RUNTIME_SYMBOLS_FILE" >/dev/null; then
+              echo "::error::Missing runtime storage JNI symbol in $RUNTIME_LIB"
+              rm -f "$RUNTIME_SYMBOLS_FILE"
+              exit 1
+            fi
+            if ! grep -F "android_main" "$RUNTIME_SYMBOLS_FILE" >/dev/null; then
+              echo "::error::Missing GameActivity entry point in $RUNTIME_LIB"
+              rm -f "$RUNTIME_SYMBOLS_FILE"
+              exit 1
+            fi
+            echo "Verified GameActivity runtime symbols: $RUNTIME_LIB"
+          done
+          rm -f "$RUNTIME_SYMBOLS_FILE"
+
           EXPECTED_CERT=""
           declare -A SEEN_ABIS=()
           for CHANNEL in nightly stable; do
@@ -242,6 +266,15 @@ jobs:
               fi
 
               ABI="${APK_ABIS[0]}"
+              mapfile -t RUNTIME_ABIS < <(
+                unzip -Z1 "$APK" |
+                  awk -F/ '$1 == "lib" && $3 == "libnexora_runtime.so" { print $2 }' |
+                  sort -u
+              )
+              if [[ "${#RUNTIME_ABIS[@]}" -ne 1 || "${RUNTIME_ABIS[0]}" != "$ABI" ]]; then
+                echo "::error::APK must include the matching GameActivity runtime library for $ABI: $APK"
+                exit 1
+              fi
               if [[ "$ABI" != "arm64-v8a" && "$ABI" != "x86_64" ]]; then
                 echo "::error::Unexpected APK ABI: $ABI"
                 exit 1

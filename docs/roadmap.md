@@ -135,7 +135,10 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add a dismissible first-run setup guide for Bedrock detection, worlds-folder SAF access and first backup setup; allow reopening it from Settings.
 - [ ] Validate first-run SAF picker flows and persisted-grant recovery on Android devices.
 - [x] Research LeviLauncher Android's in-process APK runtime, MB Loader's profiles/world manager, Magic Loader's shader layer, Cinnabar's independent Bedrock client, and Starling's Java Edition Rust client; record the runtime decision in [android-bedrock-runtime.md](android-bedrock-runtime.md).
-- [ ] Build a harmless placeholder-game E2E harness for a Nexora-owned GameActivity host, input/lifecycle handling, and per-instance path routing.
+- [x] Add a debug-only Nexora-owned GameActivity host prototype, native surface renderer, input buffer processing, lifecycle handling, and native session marker written into per-instance storage.
+- [x] Add an Activity-scoped AppCompat theme for the host without changing the main app theme.
+- [ ] Run the GameActivity host on an ARM64 emulator/device and validate touch/key counters, pause/resume, rotation, process recreation and clean shutdown.
+- [ ] Add an instrumented placeholder-host test for native session output and per-instance file routing before integrating any real Minecraft source.
 - [ ] Snapshot the official installed Minecraft base/split APKs into an app-private, hash-verified source store without installing another Android package.
 - [ ] Implement a versioned Bedrock Java/JNI facade and native dependency loader for one supported ARM64 game version; preserve official-source and entitlement checks.
 - [ ] Route the hosted runtime's game-data APIs to per-instance Nexora storage and connect the World/Pack/Backup managers directly to those roots.

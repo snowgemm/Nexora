@@ -1,6 +1,6 @@
 # Android Bedrock In-Process Runtime
 
-**Status:** architecture decision recorded; implementation has not started.  
+**Status:** Milestone A GameActivity host prototype implemented; physical-device validation pending. Real Minecraft runtime hosting has not started.  
 **Reviewed:** 2026-12-02.  
 **Decision:** make an app-owned Bedrock runtime the long-term Android launch path, with isolated per-instance data. Keep the existing external-app launch as a compatibility fallback until the internal runtime passes real-device tests.
 
@@ -149,13 +149,18 @@ The reviewed LeviLauncher build uses separate Minecraft Java facade sources, a G
 
 ### Milestone A — Runtime feasibility harness
 
-- Add a small, opt-in Android test fixture that uses a harmless placeholder game package/library, not Minecraft code or assets.
-- Prove a Nexora-owned GameActivity host can create a surface, receive touch/key input, pause/resume, recreate after process death and shut down without leaving native resources loaded.
-- Prove per-instance path routing with a fixture that writes a world-like directory and that the Nexora World Library can discover it.
-- Inspect native dependency loading options and ELF alignment using harmless fixture libraries.
-- Record API/ABI results. Do not ship a “Play” button for the real game yet.
+- [x] Add a Nexora-owned GameActivity host Activity and a small native software-rendered placeholder; it contains no Minecraft code, APKs or assets.
+- [x] Add an Activity-scoped AppCompat DayNight no-action-bar theme without changing Nexora's Compose theme.
+- [x] Create isolated, durable per-instance directories for game data, worlds, behavior/resource/skin packs, cache and logs; test UUID validation and path isolation.
+- [x] Route native runtime-session diagnostics to the selected instance's private logs.
+- [x] Expose the prototype through a debug-only Home card; release builds do not expose the action.
+- [x] Build with AndroidX GameActivity 4.4.2, Prefab static glue and a 16 KiB-compatible linker page-size setting.
+- [ ] Run the host on an ARM64 emulator/device. Validate the surface, touch/key counters, pause/resume, landscape rotation, process recreation and clean shutdown.
+- [ ] Add an instrumented placeholder-host test that verifies runtime-session output and per-instance file routing on a device.
 
-**Gate:** placeholder game reaches a running surface and passes lifecycle/input/storage tests on ARM64.
+The current host proves that Nexora can package a native GameActivity entry point and prepare app-private instance paths at build time. It does not yet prove runtime execution on an emulator/device. The software renderer is a test screen only and is not a renderer for Minecraft.
+
+**Gate:** placeholder surface and input/lifecycle behavior pass on a physical ARM64 device or a reproducible emulator run. No real Minecraft Play action is exposed before this gate passes.
 
 ### Milestone B — Official source snapshot and compatibility
 

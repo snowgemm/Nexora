@@ -25,6 +25,15 @@
             android:name=".packages.ApkInstallStatusReceiver"
             android:exported="false" />
         <activity
+            android:name=".runtime.BedrockRuntimeActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/NexoraRuntimeTheme">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="nexora_runtime" />
+        </activity>
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop">

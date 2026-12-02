@@ -71,7 +71,17 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        prefab = true
     }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    ndkVersion = "28.2.13676358"
 
     packaging {
         resources {
@@ -116,6 +126,8 @@ dependencies {
 
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.core:core:1.17.0")
+    implementation("androidx.games:games-activity:4.4.2")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

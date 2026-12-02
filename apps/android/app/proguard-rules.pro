@@ -3,3 +3,8 @@
 -keep class com.snowgemm.nexora.core.NexoraNative {
     *;
 }
+
+# Native GameActivity host uses a JNI entry point resolved by its exact class/method name.
+-keep class com.snowgemm.nexora.runtime.BedrockRuntimeActivity {
+    *;
+}

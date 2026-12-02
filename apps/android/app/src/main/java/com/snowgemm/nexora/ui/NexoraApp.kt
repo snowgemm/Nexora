@@ -41,8 +41,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.snowgemm.nexora.BuildConfig
 import com.snowgemm.nexora.NexoraOperations
 import com.snowgemm.nexora.R
+import com.snowgemm.nexora.runtime.BedrockInstanceStorage
+import com.snowgemm.nexora.runtime.BedrockRuntimeActivity
 import com.snowgemm.nexora.packages.ApkInstallPermissionRequiredException
 import com.snowgemm.nexora.packages.ApkInstallStatusContract
 import com.snowgemm.nexora.packages.ApkInstallUiResult
@@ -68,6 +71,7 @@ import com.snowgemm.nexora.ui.components.Header
 import com.snowgemm.nexora.ui.components.HeroCard
 import com.snowgemm.nexora.ui.components.FirstRunSetupCard
 import com.snowgemm.nexora.ui.components.OperationsCard
+import com.snowgemm.nexora.ui.components.RuntimePrototypeCard
 import com.snowgemm.nexora.ui.components.SectionLabel
 import com.snowgemm.nexora.ui.components.StorageCard
 import com.snowgemm.nexora.ui.components.UpdateSettingsCard
@@ -761,6 +765,23 @@ internal fun NexoraApp(
                         onOpen = ::openBedrock,
                         onCheckAgain = { scope.launch { refreshBedrockStatus() } }
                     )
+                    if (BuildConfig.DEBUG) {
+                        SectionLabel("NATIVE RUNTIME LAB")
+                        RuntimePrototypeCard(
+                            onOpen = {
+                                val instanceId = BedrockInstanceStorage
+                                    .getOrCreatePrototypeInstanceId(context)
+                                try {
+                                    activityContext.startActivity(
+                                        BedrockRuntimeActivity.createIntent(activityContext, instanceId)
+                                    )
+                                } catch (failure: Exception) {
+                                    bedrockLaunchError = failure.message
+                                        ?: "Could not open the runtime test host."
+                                }
+                            }
+                        )
+                    }
                     if (showSetupGuide) {
                         val installedBedrock = bedrockStatus as? BedrockInstallationStatus.Installed
                         FirstRunSetupCard(
