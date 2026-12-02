@@ -38,12 +38,11 @@ internal fun BedrockCard(
     isBusy: Boolean,
     error: String?,
     launchError: String?,
-    isCapturingSource: Boolean,
+    isInspectingSource: Boolean,
     sourceStatus: String?,
     sourceError: String?,
     onOpen: () -> Unit,
-    onCaptureSource: () -> Unit,
-    onCancelCapture: () -> Unit,
+    onInspectSource: () -> Unit,
     onCheckAgain: () -> Unit
 ) {
     Card(
@@ -89,25 +88,30 @@ internal fun BedrockCard(
                 )
                 Button(
                     onClick = onOpen,
-                    enabled = !isChecking && !isCapturingSource,
+                    enabled = !isChecking && !isInspectingSource,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Open Minecraft (external)")
                 }
-                if (isCapturingSource) {
-                    Button(
-                        onClick = onCancelCapture,
-                        modifier = Modifier.fillMaxWidth()
+                if (isInspectingSource) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Cancel source capture")
+                        CircularProgressIndicator(
+                            modifier = Modifier.height(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text("Inspecting installed APKs — no game files are copied.")
                     }
                 } else {
                     OutlinedButton(
-                        onClick = onCaptureSource,
+                        onClick = onInspectSource,
                         enabled = !isChecking && !isBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Prepare installed game source")
+                        Text("Inspect installed source (no copy)")
                     }
                 }
             }
@@ -141,13 +145,13 @@ internal fun BedrockCard(
             }
             OutlinedButton(
                 onClick = onCheckAgain,
-                enabled = !isChecking && !isCapturingSource && !isBusy,
+                enabled = !isChecking && !isInspectingSource && !isBusy,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (isChecking) "Checking…" else "Check again")
             }
             Text(
-                text = "Source capture copies the installed base APK and split APKs into Nexora private storage. It does not read Minecraft private data or verify purchase/licensing. The snapshot is not launchable until a compatible runtime adapter is implemented.",
+                text = "Nexora inspects the installed base/split APK paths in place. It does not copy or download the game, read Minecraft private data, or verify purchase/licensing. The in-process runtime adapter is still under development.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

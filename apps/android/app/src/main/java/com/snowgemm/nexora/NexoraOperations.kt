@@ -15,7 +15,7 @@ import com.snowgemm.nexora.packages.ApkPackageInstaller
 import com.snowgemm.nexora.packages.ApkInstallPlanner
 import com.snowgemm.nexora.packages.InstalledPackageSigner
 import com.snowgemm.nexora.packages.AndroidInstalledBedrockSourceProvider
-import com.snowgemm.nexora.packages.BedrockSourceSnapshotRepository
+import com.snowgemm.nexora.packages.BedrockInstalledSourceInspector
 import com.snowgemm.nexora.packages.ApkSplitArtifact
 import com.snowgemm.nexora.packages.ApkSplitSetValidator
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
@@ -150,26 +150,15 @@ internal class NexoraOperations(context: Context) {
         return detector.detect()
     }
 
-    fun captureInstalledBedrockSource(
-        cancellationSignal: CancellationSignal,
-        onStatus: (String) -> Unit
+    fun inspectInstalledBedrockSource(
+        cancellationSignal: CancellationSignal
     ): String {
         cancellationSignal.throwIfCanceled()
-        onStatus("Inspecting the installed Minecraft package and split APKs…")
-        val repository = BedrockSourceSnapshotRepository(
-            sourceProvider = AndroidInstalledBedrockSourceProvider(applicationContext.packageManager),
-            filesDir = applicationContext.filesDir
-        )
-        val snapshot = repository.capture(
-            cancellationCheck = { cancellationSignal.throwIfCanceled() },
-            onProgress = { copiedBytes, totalBytes, currentFile ->
-                onStatus(
-                    "Copying $currentFile • ${formatBytes(copiedBytes)} / ${formatBytes(totalBytes)}"
-                )
-            }
-        )
+        val inspection = BedrockInstalledSourceInspector(
+            AndroidInstalledBedrockSourceProvider(applicationContext.packageManager)
+        ).inspect()
         cancellationSignal.throwIfCanceled()
-        return snapshot.formatSummary()
+        return inspection.formatSummary()
     }
 
     fun importBedrockWorld(

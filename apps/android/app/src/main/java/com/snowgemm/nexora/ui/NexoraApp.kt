@@ -130,10 +130,10 @@ internal fun NexoraApp(
     var isCheckingBedrock by remember { mutableStateOf(false) }
     var bedrockCheckError by remember { mutableStateOf<String?>(null) }
     var bedrockLaunchError by remember { mutableStateOf<String?>(null) }
-    var isCapturingBedrockSource by remember { mutableStateOf(false) }
+    var isInspectingBedrockSource by remember { mutableStateOf(false) }
     var bedrockSourceStatus by remember { mutableStateOf<String?>(null) }
     var bedrockSourceError by remember { mutableStateOf<String?>(null) }
-    var activeBedrockSourceCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
+    var activeBedrockInspectionCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
     var worldsFolderConnected by remember { mutableStateOf(false) }
     var isConnectingWorldsFolder by remember { mutableStateOf(false) }
     var isDisconnectingWorldsFolder by remember { mutableStateOf(false) }
@@ -149,7 +149,7 @@ internal fun NexoraApp(
         onDispose {
             activeCancellation?.cancel()
             activeWorldScanCancellation?.cancel()
-            activeBedrockSourceCancellation?.cancel()
+            activeBedrockInspectionCancellation?.cancel()
         }
     }
 
@@ -158,7 +158,7 @@ internal fun NexoraApp(
         onCompleted: ((String) -> Unit)? = null,
         action: (onStatus: (String) -> Unit, cancellationSignal: CancellationSignal) -> String
     ): Boolean {
-        if (isOperationRunning || isScanningWorlds || isCapturingBedrockSource ||
+        if (isOperationRunning || isScanningWorlds || isInspectingBedrockSource ||
             isConnectingWorldsFolder || isDisconnectingWorldsFolder
         ) return false
         val cancellationSignal = CancellationSignal()
@@ -255,7 +255,7 @@ internal fun NexoraApp(
             !isDisconnectingWorldsFolder &&
             !isScanningWorlds &&
             !isOperationRunning &&
-            !isCapturingBedrockSource
+            !isInspectingBedrockSource
         ) {
             isConnectingWorldsFolder = true
             worldsFolderError = null
@@ -467,7 +467,7 @@ internal fun NexoraApp(
     }
 
     fun scanBedrockWorlds() {
-        if (isScanningWorlds || isOperationRunning || isCapturingBedrockSource ||
+        if (isScanningWorlds || isOperationRunning || isInspectingBedrockSource ||
             isConnectingWorldsFolder || isDisconnectingWorldsFolder
         ) return
         val saved = readWorldsGrant(context)
@@ -577,7 +577,7 @@ internal fun NexoraApp(
     }
 
     fun disconnectWorldsFolder() {
-        if (isOperationRunning || isScanningWorlds || isCapturingBedrockSource ||
+        if (isOperationRunning || isScanningWorlds || isInspectingBedrockSource ||
             isConnectingWorldsFolder || isDisconnectingWorldsFolder
         ) return
         isDisconnectingWorldsFolder = true
@@ -644,36 +644,34 @@ internal fun NexoraApp(
         }
     }
 
-    fun captureBedrockSource() {
-        if (isCapturingBedrockSource || isOperationRunning || isScanningWorlds ||
+    fun inspectBedrockSource() {
+        if (isInspectingBedrockSource || isOperationRunning || isScanningWorlds ||
             isConnectingWorldsFolder || isDisconnectingWorldsFolder
         ) return
 
         val cancellationSignal = CancellationSignal()
-        activeBedrockSourceCancellation = cancellationSignal
-        isCapturingBedrockSource = true
-        bedrockSourceStatus = "Preparing a private source snapshot…"
+        activeBedrockInspectionCancellation = cancellationSignal
+        isInspectingBedrockSource = true
+        bedrockSourceStatus = "Inspecting installed Minecraft files in place — no copy or download…"
         bedrockSourceError = null
         scope.launch {
             try {
                 val summary = withContext(Dispatchers.IO) {
-                    operations.captureInstalledBedrockSource(cancellationSignal) { nextStatus ->
-                        scope.launch { bedrockSourceStatus = nextStatus }
-                    }
+                    operations.inspectInstalledBedrockSource(cancellationSignal)
                 }
                 bedrockSourceStatus = summary
                 bedrockSourceError = null
             } catch (cancelled: OperationCanceledException) {
-                bedrockSourceStatus = "Source capture cancelled."
+                bedrockSourceStatus = "Source inspection cancelled."
             } catch (cancelled: CancellationException) {
-                bedrockSourceStatus = "Source capture cancelled."
+                bedrockSourceStatus = "Source inspection cancelled."
                 throw cancelled
             } catch (failure: Exception) {
                 bedrockSourceError = failure.message
-                    ?: "Could not capture the installed Minecraft source."
+                    ?: "Could not inspect the installed Minecraft source."
             } finally {
-                activeBedrockSourceCancellation = null
-                isCapturingBedrockSource = false
+                activeBedrockInspectionCancellation = null
+                isInspectingBedrockSource = false
             }
         }
     }
@@ -804,15 +802,11 @@ internal fun NexoraApp(
                             isConnectingWorldsFolder || isDisconnectingWorldsFolder,
                         error = bedrockCheckError,
                         launchError = bedrockLaunchError,
-                        isCapturingSource = isCapturingBedrockSource,
+                        isInspectingSource = isInspectingBedrockSource,
                         sourceStatus = bedrockSourceStatus,
                         sourceError = bedrockSourceError,
                         onOpen = ::openBedrock,
-                        onCaptureSource = ::captureBedrockSource,
-                        onCancelCapture = {
-                            activeBedrockSourceCancellation?.cancel()
-                            bedrockSourceStatus = "Cancelling source capture…"
-                        },
+                        onInspectSource = ::inspectBedrockSource,
                         onCheckAgain = { scope.launch { refreshBedrockStatus() } }
                     )
                     if (BuildConfig.DEBUG) {
@@ -852,7 +846,7 @@ internal fun NexoraApp(
                             isCheckingMinecraft = isCheckingBedrock,
                             isBusy = isLoading || isConnectingWorldsFolder ||
                                 isDisconnectingWorldsFolder || isScanningWorlds || isOperationRunning ||
-                                isCapturingBedrockSource,
+                                isInspectingBedrockSource,
                             onCheckMinecraft = { scope.launch { refreshBedrockStatus() } },
                             onChooseWorldsFolder = { worldsFolderPicker.launch(null) },
                             onChooseBackupSource = { folderPicker.launch(null) },
@@ -877,7 +871,7 @@ internal fun NexoraApp(
                         isConnecting = isConnectingWorldsFolder,
                         isDisconnecting = isDisconnectingWorldsFolder,
                         isScanning = isScanningWorlds,
-                        isBusy = isOperationRunning || isCapturingBedrockSource,
+                        isBusy = isOperationRunning || isInspectingBedrockSource,
                         worlds = bedrockWorlds,
                         status = worldScanStatus,
                         folderError = worldsFolderError,
@@ -905,7 +899,7 @@ internal fun NexoraApp(
                     StorageCard(
                         isConnected = isConnected,
                         isLoading = isLoading,
-                        isBusy = isOperationRunning || isCapturingBedrockSource,
+                        isBusy = isOperationRunning || isInspectingBedrockSource,
                         rootEntryCount = rootEntryCount,
                         message = storageMessage,
                         onChooseFolder = { folderPicker.launch(null) },
@@ -937,7 +931,7 @@ internal fun NexoraApp(
                     SectionLabel("BACKUP & PACKAGE TOOLS")
                     OperationsCard(
                         isConnected = isConnected,
-                        isBusy = isOperationRunning || isCapturingBedrockSource,
+                        isBusy = isOperationRunning || isInspectingBedrockSource,
                         installPermissionRequired = installPermissionRequired,
                         status = operationStatus,
                         result = operationResult,

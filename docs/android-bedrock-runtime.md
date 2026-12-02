@@ -1,6 +1,6 @@
 # Android Bedrock In-Process Runtime
 
-**Status:** Milestone A GameActivity host prototype implemented and passed on the Android 35 x86_64 CI emulator on 2026-12-02 (native surface, input, pause/resume and shutdown). Physical ARM64 validation remains pending. Milestone B local installed-source snapshot capture is implemented; entitlement policy and version-specific compatibility remain pending. Real Minecraft runtime hosting has not started.  
+**Status:** Milestone A GameActivity host prototype implemented and passed on the Android 35 x86_64 CI emulator on 2026-12-02 (native surface, input, pause/resume and shutdown). Physical ARM64 validation remains pending. Milestone B installed-source inspection is metadata-only and does not duplicate APK files; physical ARM64 runtime-path validation, entitlement policy and version-specific compatibility remain pending. Real Minecraft runtime hosting has not started.  
 **Reviewed:** 2026-12-02.  
 **Decision:** make an app-owned Bedrock runtime the long-term Android launch path, with isolated per-instance data. Keep the existing external-app launch as a compatibility fallback until the internal runtime passes real-device tests.
 
@@ -47,8 +47,8 @@ Planned logical layout:
 
 A planned instance layout (IDs are generated UUIDs; paths are never derived directly from untrusted display names):
 
-- files/bedrock/sources/<source-id>/base.apk and splits/
-- files/bedrock/sources/<source-id>/source-manifest.json
+- Installed game source: resolved on demand through Android PackageManager (base APK, public split APKs and native library directory); do not persist system APK paths because they can change after game updates.
+- files/bedrock/cache/<package-version>/<abi>/ — only specific runtime libraries that prove necessary, never a duplicate of the full APK set.
 - files/bedrock/instances/<instance-id>/instance.json
 - files/bedrock/instances/<instance-id>/game-data/minecraftWorlds/
 - files/bedrock/instances/<instance-id>/game-data/resource_packs/
@@ -57,36 +57,35 @@ A planned instance layout (IDs are generated UUIDs; paths are never derived dire
 - files/bedrock/instances/<instance-id>/game-data/screenshots/
 - files/bedrock/instances/<instance-id>/cache/ and logs/
 
-The exact on-disk layout is an implementation choice. The contract is that source APK snapshots, mutable game data, cache and logs are separate, and each instance path is resolved from validated metadata.
+The exact on-disk layout is an implementation choice. The contract is that Android owns the installed game APKs, Nexora resolves their paths afresh at launch, mutable instance data is isolated, and only narrowly required runtime cache files are copied. No full APK snapshot is created for the already-installed game.
 
 ## 4. Import and launch flow
 
-### 4.1 Establish a trusted game source
+### 4.1 Reference the installed game in place
 
-Nexora includes an explicit local source-capture action for the installed package. It reads installed package metadata through `PackageManager`, captures the base APK and split APK paths/names reported by Android, and copies those files into `files/bedrock/sources/<source-id>/`. The copy is staged and published only after byte counts, SHA-256 hashes, current signer metadata, version metadata and the post-copy installed-package identity remain consistent. A JSON manifest records each APK file and its hash. Existing content-addressed snapshots are reused only after rechecking their manifest and file hashes.
+The default path for a user who already has official Minecraft installed is **Use installed Minecraft**. Nexora must not copy the complete base/split APK set into its own storage or download another game package just to launch it.
 
-This is strictly a **local file snapshot**, not a trusted entitlement decision. Package name, installer metadata, certificate metadata and hashes do not prove purchase or license status. The source snapshot is not marked launch-ready and does not bypass Minecraft's normal licensing checks. User-visible capture copies installed game APK files into Nexora's private storage and can consume several gigabytes; the user must explicitly start it.
+1. Confirm that `com.mojang.minecraftpe` is installed in the current Android profile.
+2. Resolve the current `PackageInfo` and `ApplicationInfo` through `PackageManager`: version, update time, current signer metadata, `sourceDir`, `splitPublicSourceDirs` (with the platform-provided split paths as a compatibility fallback), and `nativeLibraryDir`.
+3. Validate that the base APK and every reported split APK exists, is readable, has a non-zero size, and matches the split-name list. Validate the ABI against the game build and device.
+4. Use the installed package context and Android-provided APK paths as the resource source. The runtime adapter should construct its resource view from the original base/split APKs rather than duplicate them.
+5. Prefer the installed `nativeLibraryDir` for required game libraries. If a specific required library is not available there, extract only that verified ABI-specific library into a versioned Nexora cache. Do not extract or copy the entire APK set.
+6. Resolve the package paths again before every launch. Android may replace the installation paths after a Play Store update; stale `/data/app/` paths must not be persisted as durable instance metadata.
+7. Keep source inspection separate from entitlement. Package name, installer metadata, certificate metadata and hashes do not prove purchase or license status, and Nexora must not bypass Minecraft's normal checks.
 
-The initial supported path should be **Import installed Minecraft**:
+A separate **Import another official APK version** workflow may be added later for users who explicitly choose a different version. That is a distinct, opt-in operation; show the complete estimated storage cost before staging it. It must not be a prerequisite for launching the already-installed game.
 
-1. Confirm that the official com.mojang.minecraftpe package is installed.
-2. Read package version, install-source metadata, signer information, base APK path and split APK paths through Android's PackageManager.
-3. Apply an explicit, tested official-source/entitlement policy. A package name, installer string or certificate fingerprint on its own must not be described as proof of purchase or safety.
-4. Copy the base and split APKs to a Nexora-private, immutable source snapshot. Keep the original Google Play application intact.
-5. Record source version, ABI, signer set, file sizes and SHA-256 hashes in a manifest.
-6. Reject incomplete split sets, unsupported ABIs and inconsistent signatures before exposing the source as launchable.
-
-Do not host, redistribute, patch, crack or bundle Minecraft APKs, libraries or assets in Nexora releases. Manual APK/APKS import is a later option only after source provenance, split validation and the license policy have been designed. Do not bypass Play Store or Minecraft entitlement checks.
+Do not host, redistribute, patch, crack or bundle Minecraft APKs, libraries or assets in Nexora releases. Do not read Minecraft's private app-data directory. Do not bypass Play Store or Minecraft entitlement checks.
 
 ### 4.2 Prepare a runtime instance
 
-1. Resolve the instance's source snapshot and compatibility profile.
-2. Ensure the native library cache corresponds to the exact source manifest, ABI and runtime-loader version.
+1. Resolve the installed Minecraft package afresh and match it to the instance compatibility profile.
+2. Ensure any narrow native-library cache corresponds to the installed package version, signer, ABI and runtime-loader version.
 3. Resolve the instance's data, cache, screenshot, log and content paths.
 4. Create or migrate the instance folders using bounded, transactional filesystem operations.
 5. Build an explicit runtime launch request; do not pass arbitrary untrusted paths through Intent extras.
 6. Start the Nexora-owned game host Activity.
-7. Load dependencies in a verified order, construct game resources from the source APKs, initialize the version-specific Java/JNI facade, then enter Bedrock's native entry point.
+7. Load dependencies in a verified order, construct game resources from the original installed base/split APK paths, initialize the version-specific Java/JNI facade, then enter Bedrock's native entry point.
 8. Report launch milestones and structured failures to Nexora. Never report “Ready” until the native game surface is running.
 
 ### 4.3 Why the launcher owns the Activity
@@ -167,23 +166,21 @@ The automated host test checks native surface creation, input delivery, lifecycl
 
 **Gate:** the automated emulator test passes and the same surface/input/lifecycle path is verified on a physical ARM64 device. No real Minecraft Play action is exposed before the ARM64 device gate passes.
 
-### Milestone B — Official source snapshot and compatibility
+### Milestone B — Installed source inspection and compatibility
 
-- [x] Read installed package identity/version, base/split APK paths and names, update timestamp and current signer metadata through PackageManager.
-- [x] Copy installed base + split APKs into an content-addressed, app-private snapshot with a SHA-256 manifest and atomic staging.
-- [x] Validate one base APK, unique split names and paths, readable files, bounded size, and unchanged installed-package identity before publishing.
+- [x] Inspect the installed base/split APK set through PackageManager without copying or downloading the game payload.
+- [x] Validate package identity, current signer metadata, unique split names, readable source paths and APK sizes; unit tests assert that no APK snapshot directory is created.
+- [ ] Validate the installed package context, resource/split access and required native-library paths on physical ARM64 hardware.
 - [ ] Define and test the official-source/entitlement policy. Package metadata and signer hashes alone are not purchase verification.
-- [ ] Validate game ABI, split delivery dependencies and native library compatibility for a supported runtime version.
-- [ ] Add a deterministic native library extraction/cache manifest.
-- [ ] Refuse unsupported or incomplete versions with a clear reason.
+- [ ] Validate a current ARM64 Minecraft build's required native libraries, ELF dependencies, JNI facade and asset/split layout.
 
-**Gate:** the local snapshot can be reproduced from the installed package and rechecked by manifest and file hashes without modifying the installed package; entitlement and runtime compatibility remain separate gates.
+**Gate:** Nexora must resolve the installed package in place without creating a duplicate APK payload; entitlement and real runtime compatibility remain separate gates.
 
 ### Milestone C — Real Bedrock host
 
 - Implement the smallest version-specific Java/JNI facade required for one supported Bedrock build.
 - Implement native dependency loading without shipping opaque, unlicensed prebuilt binaries.
-- Assemble game resources from base/split APKs.
+- Assemble game resources from the original installed base/split APK paths through the package resource context.
 - Start the native runtime inside Nexora's own Activity.
 - Add launch trace, crash recovery, clean shutdown and device capability gating.
 
