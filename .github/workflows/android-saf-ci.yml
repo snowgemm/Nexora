@@ -150,56 +150,183 @@ jobs:
             -PnexoraBuildNumber="$GITHUB_RUN_NUMBER" \
             --no-daemon --stacktrace
 
+      - name: Enable KVM access on GitHub-hosted runner
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          for attempt in $(seq 1 10); do
+            if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+              break
+            fi
+            sleep 1
+          done
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            id
+            ls -l /dev/kvm
+            echo "::error::The runner user still cannot access /dev/kvm after applying the KVM udev rule."
+            exit 1
+          fi
+          id
+          ls -l /dev/kvm
+
+          # Keep avdmanager and emulator on the same XDG-backed AVD directory.
+          ANDROID_USER_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/.android"
+          ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          ANDROID_AVD_HOME="$ANDROID_EMULATOR_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          {
+            echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"
+            echo "ANDROID_EMULATOR_HOME=$ANDROID_EMULATOR_HOME"
+            echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+          } >> "$GITHUB_ENV"
+          printf 'Android user home: %s\nAndroid AVD home: %s\n' \
+            "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+
       - name: Create and boot Android 35 x86_64 emulator
+        id: emulator_boot
+        timeout-minutes: 10
+        continue-on-error: true
+        shell: bash
         run: |
           set -euo pipefail
           AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
           EMULATOR="$ANDROID_HOME/emulator/emulator"
+          EMULATOR_LOG="$RUNNER_TEMP/nexora-emulator.log"
+          KVM_LOG="$RUNNER_TEMP/nexora-kvm-preflight.log"
+          SERIAL="emulator-5554"
+          PID_FILE="$RUNNER_TEMP/nexora-emulator.pid"
           test -x "$AVDMANAGER"
           test -x "$EMULATOR"
 
-          echo "no" | "$AVDMANAGER" create avd \
+          fail_boot() {
+            echo "::error::$1"
+            echo "=== ADB devices ==="
+            adb devices -l || true
+            echo "=== Emulator processes ==="
+            ps -ef | grep '[e]mulator' || true
+            echo "=== Android AVD paths ==="
+            printf 'ANDROID_USER_HOME=%s\nANDROID_EMULATOR_HOME=%s\nANDROID_AVD_HOME=%s\n' \
+              "${ANDROID_USER_HOME:-<unset>}" \
+              "${ANDROID_EMULATOR_HOME:-<unset>}" \
+              "${ANDROID_AVD_HOME:-<unset>}"
+            find "$HOME/.config/.android" "$HOME/.android" \
+              -maxdepth 3 \( -name 'nexora-ci.ini' -o -name 'nexora-ci.avd' \) \
+              -print 2>/dev/null || true
+            echo "=== AVD list ==="
+            "$AVDMANAGER" list avd -c || true
+            "$EMULATOR" -list-avds || true
+            echo "=== Emulator log ==="
+            tail -n 180 "$EMULATOR_LOG" || true
+            exit 1
+          }
+
+          echo "Checking Linux hardware acceleration before starting the AVD…"
+          if ! "$EMULATOR" -accel-check > "$KVM_LOG" 2>&1; then
+            cat "$KVM_LOG" || true
+            id || true
+            ls -l /dev/kvm || true
+            fail_boot "KVM acceleration is unavailable after applying the runner udev rule; refusing an unbounded software-emulation boot."
+          fi
+          cat "$KVM_LOG"
+
+          if ! { printf 'no\n' | timeout 90s "$AVDMANAGER" create avd \
             -n nexora-ci \
             -k "system-images;android-35;google_apis;x86_64" \
             -d pixel_2 \
-            --force
+            -p "$ANDROID_AVD_HOME/nexora-ci.avd" \
+            --force; }; then
+            fail_boot "Could not create the Android 35 x86_64 AVD within 90 seconds."
+          fi
 
+          if [[ ! -s "$ANDROID_AVD_HOME/nexora-ci.ini" || ! -d "$ANDROID_AVD_HOME/nexora-ci.avd" ]]; then
+            fail_boot "AVD creation did not produce the root INI and data directory under ANDROID_AVD_HOME."
+          fi
+          if ! "$EMULATOR" -list-avds | grep -Fxq "nexora-ci"; then
+            fail_boot "Android Emulator cannot discover nexora-ci from the configured AVD home."
+          fi
+
+          adb start-server
           "$EMULATOR" -avd nexora-ci \
+            -port 5554 -memory 2048 -accel auto \
             -no-window -no-audio -no-boot-anim \
-            -gpu swiftshader_indirect -no-snapshot -no-metrics \
-            > "$RUNNER_TEMP/nexora-emulator.log" 2>&1 &
-          echo "$!" > "$RUNNER_TEMP/nexora-emulator.pid"
+            -gpu swiftshader_indirect -no-snapshot -no-metrics -verbose \
+            > "$EMULATOR_LOG" 2>&1 &
+          EMULATOR_PID=$!
+          echo "$EMULATOR_PID" > "$PID_FILE"
 
-          adb wait-for-device
+          if ! timeout 90s adb -s "$SERIAL" wait-for-device; then
+            fail_boot "Emulator did not register with ADB within 90 seconds."
+          fi
+
           booted=false
-          for attempt in $(seq 1 180); do
-            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then
+          for attempt in $(seq 1 120); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              fail_boot "The emulator process exited before Android finished booting."
+            fi
+            boot_state="$(timeout 5s adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$boot_state" == "1" ]]; then
               booted=true
               break
             fi
             sleep 2
           done
           if [[ "$booted" != true ]]; then
-            tail -n 120 "$RUNNER_TEMP/nexora-emulator.log" || true
-            echo "::error::Android emulator did not finish booting."
-            exit 1
+            fail_boot "Android did not finish booting within the bounded startup window."
           fi
 
-          adb shell wm dismiss-keyguard || true
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
+          echo "ANDROID_SERIAL=$SERIAL" >> "$GITHUB_ENV"
+          adb -s "$SERIAL" shell wm dismiss-keyguard || true
+          adb -s "$SERIAL" shell settings put global window_animation_scale 0
+          adb -s "$SERIAL" shell settings put global transition_animation_scale 0
+          adb -s "$SERIAL" shell settings put global animator_duration_scale 0
 
       - name: Run GameActivity host instrumentation tests
+        id: emulator_test
+        if: steps.emulator_boot.outcome == 'success'
+        timeout-minutes: 15
+        continue-on-error: true
         working-directory: apps/android
         run: ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
 
-      - name: Capture emulator diagnostics on failure
-        if: failure()
+      - name: Capture emulator diagnostics
+        if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure')
+        shell: bash
         run: |
-          adb logcat -d -v threadtime > "$RUNNER_TEMP/nexora-emulator-logcat.txt" || true
-          tail -n 400 "$RUNNER_TEMP/nexora-emulator-logcat.txt" || true
-          tail -n 160 "$RUNNER_TEMP/nexora-emulator.log" || true
+          set +e
+          timeout 10s adb devices -l > "$RUNNER_TEMP/nexora-adb-devices.txt" 2>&1
+          timeout 15s adb -s emulator-5554 logcat -d -v threadtime > "$RUNNER_TEMP/nexora-emulator-logcat.txt" 2>&1
+          echo "=== ADB devices ==="
+          cat "$RUNNER_TEMP/nexora-adb-devices.txt" 2>/dev/null || true
+          echo "=== Emulator logcat ==="
+          tail -n 400 "$RUNNER_TEMP/nexora-emulator-logcat.txt" 2>/dev/null || true
+          echo "=== KVM preflight ==="
+          cat "$RUNNER_TEMP/nexora-kvm-preflight.log" 2>/dev/null || true
+          echo "=== Emulator process log ==="
+          tail -n 180 "$RUNNER_TEMP/nexora-emulator.log" 2>/dev/null || true
+          echo "=== Emulator processes ==="
+          ps -ef | grep '[e]mulator' || true
+
+      - name: Upload emulator diagnostics
+        if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nexora-emulator-diagnostics-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/nexora-kvm-preflight.log
+            ${{ runner.temp }}/nexora-emulator.log
+            ${{ runner.temp }}/nexora-emulator.pid
+            ${{ runner.temp }}/nexora-adb-devices.txt
+            ${{ runner.temp }}/nexora-emulator-logcat.txt
+            apps/android/app/build/reports/androidTests/connected/
+            apps/android/app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Assemble unsigned debug APKs for pull requests
         if: github.event_name == 'pull_request'
@@ -280,6 +407,11 @@ jobs:
             fi
             if ! grep -F "android_main" "$RUNTIME_SYMBOLS_FILE" >/dev/null; then
               echo "::error::Missing GameActivity entry point in $RUNTIME_LIB"
+              rm -f "$RUNTIME_SYMBOLS_FILE"
+              exit 1
+            fi
+            if ! grep -F "Java_com_google_androidgamesdk_GameActivity_initializeNativeCode" "$RUNTIME_SYMBOLS_FILE" >/dev/null; then
+              echo "::error::GameActivity JNI initializeNativeCode symbol was removed from $RUNTIME_LIB"
               rm -f "$RUNTIME_SYMBOLS_FILE"
               exit 1
             fi
@@ -490,3 +622,20 @@ jobs:
           path: dist/nexora/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+
+      - name: Enforce Android emulator instrumentation gate
+        if: always()
+        shell: bash
+        env:
+          EMULATOR_BOOT_OUTCOME: ${{ steps.emulator_boot.outcome }}
+          EMULATOR_TEST_OUTCOME: ${{ steps.emulator_test.outcome }}
+        run: |
+          if [[ "$EMULATOR_BOOT_OUTCOME" != "success" ]]; then
+            echo "::error::Android emulator boot did not pass (outcome: $EMULATOR_BOOT_OUTCOME)."
+            exit 1
+          fi
+          if [[ "$EMULATOR_TEST_OUTCOME" != "success" ]]; then
+            echo "::error::GameActivity instrumentation tests did not pass (outcome: $EMULATOR_TEST_OUTCOME)."
+            exit 1
+          fi
+          echo "Android emulator boot and GameActivity instrumentation tests passed."

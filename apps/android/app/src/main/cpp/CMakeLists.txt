@@ -25,6 +25,8 @@ target_link_options(
     nexora_runtime
     PRIVATE
     "-Wl,-z,max-page-size=16384"
+    # Preserve GameActivity's JNI entry point when the linker removes unused sections.
+    "-Wl,-u,Java_com_google_androidgamesdk_GameActivity_initializeNativeCode"
 )
 
 target_link_libraries(
