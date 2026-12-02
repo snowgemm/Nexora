@@ -130,6 +130,10 @@ internal fun NexoraApp(
     var isCheckingBedrock by remember { mutableStateOf(false) }
     var bedrockCheckError by remember { mutableStateOf<String?>(null) }
     var bedrockLaunchError by remember { mutableStateOf<String?>(null) }
+    var isCapturingBedrockSource by remember { mutableStateOf(false) }
+    var bedrockSourceStatus by remember { mutableStateOf<String?>(null) }
+    var bedrockSourceError by remember { mutableStateOf<String?>(null) }
+    var activeBedrockSourceCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
     var worldsFolderConnected by remember { mutableStateOf(false) }
     var isConnectingWorldsFolder by remember { mutableStateOf(false) }
     var isDisconnectingWorldsFolder by remember { mutableStateOf(false) }
@@ -145,6 +149,7 @@ internal fun NexoraApp(
         onDispose {
             activeCancellation?.cancel()
             activeWorldScanCancellation?.cancel()
+            activeBedrockSourceCancellation?.cancel()
         }
     }
 
@@ -153,7 +158,7 @@ internal fun NexoraApp(
         onCompleted: ((String) -> Unit)? = null,
         action: (onStatus: (String) -> Unit, cancellationSignal: CancellationSignal) -> String
     ): Boolean {
-        if (isOperationRunning || isScanningWorlds ||
+        if (isOperationRunning || isScanningWorlds || isCapturingBedrockSource ||
             isConnectingWorldsFolder || isDisconnectingWorldsFolder
         ) return false
         val cancellationSignal = CancellationSignal()
@@ -249,7 +254,8 @@ internal fun NexoraApp(
             !isConnectingWorldsFolder &&
             !isDisconnectingWorldsFolder &&
             !isScanningWorlds &&
-            !isOperationRunning
+            !isOperationRunning &&
+            !isCapturingBedrockSource
         ) {
             isConnectingWorldsFolder = true
             worldsFolderError = null
@@ -461,7 +467,7 @@ internal fun NexoraApp(
     }
 
     fun scanBedrockWorlds() {
-        if (isScanningWorlds || isOperationRunning ||
+        if (isScanningWorlds || isOperationRunning || isCapturingBedrockSource ||
             isConnectingWorldsFolder || isDisconnectingWorldsFolder
         ) return
         val saved = readWorldsGrant(context)
@@ -571,7 +577,7 @@ internal fun NexoraApp(
     }
 
     fun disconnectWorldsFolder() {
-        if (isOperationRunning || isScanningWorlds ||
+        if (isOperationRunning || isScanningWorlds || isCapturingBedrockSource ||
             isConnectingWorldsFolder || isDisconnectingWorldsFolder
         ) return
         isDisconnectingWorldsFolder = true
@@ -635,6 +641,40 @@ internal fun NexoraApp(
             bedrockCheckError = failure.message ?: "Could not inspect the installed package."
         } finally {
             isCheckingBedrock = false
+        }
+    }
+
+    fun captureBedrockSource() {
+        if (isCapturingBedrockSource || isOperationRunning || isScanningWorlds ||
+            isConnectingWorldsFolder || isDisconnectingWorldsFolder
+        ) return
+
+        val cancellationSignal = CancellationSignal()
+        activeBedrockSourceCancellation = cancellationSignal
+        isCapturingBedrockSource = true
+        bedrockSourceStatus = "Preparing a private source snapshot…"
+        bedrockSourceError = null
+        scope.launch {
+            try {
+                val summary = withContext(Dispatchers.IO) {
+                    operations.captureInstalledBedrockSource(cancellationSignal) { nextStatus ->
+                        scope.launch { bedrockSourceStatus = nextStatus }
+                    }
+                }
+                bedrockSourceStatus = summary
+                bedrockSourceError = null
+            } catch (cancelled: OperationCanceledException) {
+                bedrockSourceStatus = "Source capture cancelled."
+            } catch (cancelled: CancellationException) {
+                bedrockSourceStatus = "Source capture cancelled."
+                throw cancelled
+            } catch (failure: Exception) {
+                bedrockSourceError = failure.message
+                    ?: "Could not capture the installed Minecraft source."
+            } finally {
+                activeBedrockSourceCancellation = null
+                isCapturingBedrockSource = false
+            }
         }
     }
 
@@ -760,9 +800,19 @@ internal fun NexoraApp(
                     BedrockCard(
                         status = bedrockStatus,
                         isChecking = isCheckingBedrock,
+                        isBusy = isOperationRunning || isScanningWorlds ||
+                            isConnectingWorldsFolder || isDisconnectingWorldsFolder,
                         error = bedrockCheckError,
                         launchError = bedrockLaunchError,
+                        isCapturingSource = isCapturingBedrockSource,
+                        sourceStatus = bedrockSourceStatus,
+                        sourceError = bedrockSourceError,
                         onOpen = ::openBedrock,
+                        onCaptureSource = ::captureBedrockSource,
+                        onCancelCapture = {
+                            activeBedrockSourceCancellation?.cancel()
+                            bedrockSourceStatus = "Cancelling source capture…"
+                        },
                         onCheckAgain = { scope.launch { refreshBedrockStatus() } }
                     )
                     if (BuildConfig.DEBUG) {
@@ -801,7 +851,8 @@ internal fun NexoraApp(
                             },
                             isCheckingMinecraft = isCheckingBedrock,
                             isBusy = isLoading || isConnectingWorldsFolder ||
-                                isDisconnectingWorldsFolder || isScanningWorlds || isOperationRunning,
+                                isDisconnectingWorldsFolder || isScanningWorlds || isOperationRunning ||
+                                isCapturingBedrockSource,
                             onCheckMinecraft = { scope.launch { refreshBedrockStatus() } },
                             onChooseWorldsFolder = { worldsFolderPicker.launch(null) },
                             onChooseBackupSource = { folderPicker.launch(null) },
@@ -826,7 +877,7 @@ internal fun NexoraApp(
                         isConnecting = isConnectingWorldsFolder,
                         isDisconnecting = isDisconnectingWorldsFolder,
                         isScanning = isScanningWorlds,
-                        isBusy = isOperationRunning,
+                        isBusy = isOperationRunning || isCapturingBedrockSource,
                         worlds = bedrockWorlds,
                         status = worldScanStatus,
                         folderError = worldsFolderError,
@@ -854,7 +905,7 @@ internal fun NexoraApp(
                     StorageCard(
                         isConnected = isConnected,
                         isLoading = isLoading,
-                        isBusy = isOperationRunning,
+                        isBusy = isOperationRunning || isCapturingBedrockSource,
                         rootEntryCount = rootEntryCount,
                         message = storageMessage,
                         onChooseFolder = { folderPicker.launch(null) },
@@ -886,7 +937,7 @@ internal fun NexoraApp(
                     SectionLabel("BACKUP & PACKAGE TOOLS")
                     OperationsCard(
                         isConnected = isConnected,
-                        isBusy = isOperationRunning,
+                        isBusy = isOperationRunning || isCapturingBedrockSource,
                         installPermissionRequired = installPermissionRequired,
                         status = operationStatus,
                         result = operationResult,

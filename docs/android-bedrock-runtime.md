@@ -1,6 +1,6 @@
 # Android Bedrock In-Process Runtime
 
-**Status:** Milestone A GameActivity host prototype implemented; physical-device validation pending. Real Minecraft runtime hosting has not started.  
+**Status:** Milestone A GameActivity host prototype implemented; emulator test execution is pending. Milestone B local installed-source snapshot capture is implemented; physical ARM64 validation and the version-specific runtime adapter remain pending. Real Minecraft runtime hosting has not started.  
 **Reviewed:** 2026-12-02.  
 **Decision:** make an app-owned Bedrock runtime the long-term Android launch path, with isolated per-instance data. Keep the existing external-app launch as a compatibility fallback until the internal runtime passes real-device tests.
 
@@ -62,6 +62,10 @@ The exact on-disk layout is an implementation choice. The contract is that sourc
 ## 4. Import and launch flow
 
 ### 4.1 Establish a trusted game source
+
+Nexora includes an explicit local source-capture action for the installed package. It reads installed package metadata through `PackageManager`, captures the base APK and split APK paths/names reported by Android, and copies those files into `files/bedrock/sources/<source-id>/`. The copy is staged and published only after byte counts, SHA-256 hashes, current signer metadata, version metadata and the post-copy installed-package identity remain consistent. A JSON manifest records each APK file and its hash. Existing content-addressed snapshots are reused only after rechecking their manifest and file hashes.
+
+This is strictly a **local file snapshot**, not a trusted entitlement decision. Package name, installer metadata, certificate metadata and hashes do not prove purchase or license status. The source snapshot is not marked launch-ready and does not bypass Minecraft's normal licensing checks. User-visible capture copies installed game APK files into Nexora's private storage and can consume several gigabytes; the user must explicitly start it.
 
 The initial supported path should be **Import installed Minecraft**:
 
@@ -165,13 +169,15 @@ The automated host test checks native surface creation, input delivery, lifecycl
 
 ### Milestone B — Official source snapshot and compatibility
 
-- Implement official installed package detection, source metadata collection and tested source/entitlement checks.
-- Copy base + split APKs to an immutable, app-private source snapshot with hashes.
-- Verify split completeness, signer set, package/version and ABI.
-- Add a deterministic native library extraction/cache manifest.
-- Refuse unsupported or incomplete versions with a clear reason.
+- [x] Read installed package identity/version, base/split APK paths and names, update timestamp and current signer metadata through PackageManager.
+- [x] Copy installed base + split APKs into an content-addressed, app-private snapshot with a SHA-256 manifest and atomic staging.
+- [x] Validate one base APK, unique split names and paths, readable files, bounded size, and unchanged installed-package identity before publishing.
+- [ ] Define and test the official-source/entitlement policy. Package metadata and signer hashes alone are not purchase verification.
+- [ ] Validate game ABI, split delivery dependencies and native library compatibility for a supported runtime version.
+- [ ] Add a deterministic native library extraction/cache manifest.
+- [ ] Refuse unsupported or incomplete versions with a clear reason.
 
-**Gate:** source snapshot is reproducible and verifies against the installed package without modifying it.
+**Gate:** the local snapshot can be reproduced from the installed package and rechecked by manifest and file hashes without modifying the installed package; entitlement and runtime compatibility remain separate gates.
 
 ### Milestone C — Real Bedrock host
 

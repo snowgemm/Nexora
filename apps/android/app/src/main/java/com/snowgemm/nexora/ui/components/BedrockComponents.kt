@@ -35,9 +35,15 @@ import com.snowgemm.nexora.packages.BedrockWorldSummary
 internal fun BedrockCard(
     status: BedrockInstallationStatus?,
     isChecking: Boolean,
+    isBusy: Boolean,
     error: String?,
     launchError: String?,
+    isCapturingSource: Boolean,
+    sourceStatus: String?,
+    sourceError: String?,
     onOpen: () -> Unit,
+    onCaptureSource: () -> Unit,
+    onCancelCapture: () -> Unit,
     onCheckAgain: () -> Unit
 ) {
     Card(
@@ -83,10 +89,26 @@ internal fun BedrockCard(
                 )
                 Button(
                     onClick = onOpen,
-                    enabled = !isChecking,
+                    enabled = !isChecking && !isCapturingSource,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Open Minecraft")
+                    Text("Open Minecraft (external)")
+                }
+                if (isCapturingSource) {
+                    Button(
+                        onClick = onCancelCapture,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Cancel source capture")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onCaptureSource,
+                        enabled = !isChecking && !isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Prepare installed game source")
+                    }
                 }
             }
             if (error != null) {
@@ -103,22 +125,35 @@ internal fun BedrockCard(
                     color = MaterialTheme.colorScheme.error
                 )
             }
+            if (sourceStatus != null) {
+                Text(
+                    text = sourceStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (sourceError != null) {
+                Text(
+                    text = sourceError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             OutlinedButton(
                 onClick = onCheckAgain,
-                enabled = !isChecking,
+                enabled = !isChecking && !isCapturingSource && !isBusy,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (isChecking) "Checking…" else "Check again")
             }
             Text(
-                text = "Reads only the package ID and version metadata. It does not access Minecraft's private data or verify ownership. Opening the game happens only after you tap Open Minecraft.",
+                text = "Source capture copies the installed base APK and split APKs into Nexora private storage. It does not read Minecraft private data or verify purchase/licensing. The snapshot is not launchable until a compatible runtime adapter is implemented.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 }
-
 @Composable
 internal fun BedrockWorldsCard(
     isConnected: Boolean,
