@@ -21,6 +21,8 @@ internal data class BedrockRuntimePreflightResult(
     val candidateForHostedRuntimeCompatibilityTest: Boolean,
     val gameVersion: String?,
     val coreLibraryLocation: String?,
+    val nativeLibraryMetadata: Elf64NativeLibraryReport?,
+    val nativeLibraryAuditFailure: String?,
     val blockers: List<BedrockRuntimePreflightBlocker>
 ) {
     fun formatSummary(): String = buildString {
@@ -33,9 +35,39 @@ internal data class BedrockRuntimePreflightResult(
         )
         appendLine("Minecraft version: " + (gameVersion ?: "unknown"))
         appendLine("ARM64 game core: " + (coreLibraryLocation ?: "not verified"))
+        when {
+            nativeLibraryMetadata != null -> {
+                val metadata = nativeLibraryMetadata
+                appendLine("ELF SONAME: " + (metadata.soname ?: "not declared"))
+                val dependencies = metadata.neededLibraries
+                val shownDependencies = dependencies.take(6).joinToString(", ")
+                val dependencySummary = if (dependencies.isEmpty()) {
+                    "none declared"
+                } else {
+                    shownDependencies + if (dependencies.size > 6) {
+                        ", " + (dependencies.size - 6) + " more"
+                    } else {
+                        ""
+                    }
+                }
+                appendLine("ELF DT_NEEDED inventory (not resolved or loaded): " + dependencySummary)
+                appendLine(
+                    "ELF 16 KiB PT_LOAD alignment: " +
+                        if (metadata.is16KbLoadSegmentAligned) "aligned" else "not aligned"
+                )
+                appendLine(
+                    "ELF minimum PT_LOAD p_align: " +
+                        metadata.minimumLoadSegmentAlignmentBytes + " bytes"
+                )
+            }
+            nativeLibraryAuditFailure != null ->
+                appendLine("ELF metadata audit: failed (" + nativeLibraryAuditFailure + ")")
+            else ->
+                appendLine("ELF dependency/alignment audit: unavailable for APK-only library entries; no extraction was performed.")
+        }
         blockers.forEach { appendLine("• " + it.message) }
         appendLine("This preflight does not verify package identity, purchase or game entitlement.")
-        append("Not launch-ready: the version-specific runtime adapter and real-device validation are still missing. Play remains disabled.")
+        append("Not launch-ready: ELF inventory is not dependency-resolution proof; the version-specific runtime adapter and real-device validation are still missing. Play remains disabled.")
     }
 }
 
@@ -106,10 +138,23 @@ internal object BedrockRuntimePreflight {
             )
         }
 
+        val nativeLibraryAudit = coreLibrary.nativeLibraryFile?.let { library ->
+            runCatching { Elf64NativeLibraryInspector.inspect(library) }
+        }
+        nativeLibraryAudit?.exceptionOrNull()?.let { failure ->
+            blockers += BedrockRuntimePreflightBlocker(
+                "CORE_LIBRARY_ELF_METADATA_INVALID",
+                "The installed " + CORE_LIBRARY + " has invalid or incomplete ELF program/dynamic metadata: " +
+                    (failure.message ?: "metadata inspection failed") + "."
+            )
+        }
+
         return BedrockRuntimePreflightResult(
             candidateForHostedRuntimeCompatibilityTest = blockers.isEmpty(),
             gameVersion = inspection.versionName,
             coreLibraryLocation = coreLibrary.location,
+            nativeLibraryMetadata = nativeLibraryAudit?.getOrNull(),
+            nativeLibraryAuditFailure = nativeLibraryAudit?.exceptionOrNull()?.message,
             blockers = blockers
         )
     }
@@ -142,7 +187,7 @@ internal object BedrockRuntimePreflight {
                 FileInputStream(nativeLibrary).use(::isArm64Elf)
             }.getOrDefault(false)
             if (valid) {
-                return CoreLibraryScan(nativeLibrary.absolutePath, CoreLibraryIssue.NONE)
+                return CoreLibraryScan(nativeLibrary.absolutePath, nativeLibrary, CoreLibraryIssue.NONE)
             }
             invalidElfFound = true
         }
@@ -155,6 +200,7 @@ internal object BedrockRuntimePreflight {
                     if (valid) {
                         return CoreLibraryScan(
                             artifact.sourceFile.name + "!/" + CORE_LIBRARY_ENTRY,
+                            null,
                             CoreLibraryIssue.NONE
                         )
                     }
@@ -172,7 +218,7 @@ internal object BedrockRuntimePreflight {
             apkScanFailed -> CoreLibraryIssue.APK_SCAN_FAILED
             else -> CoreLibraryIssue.MISSING
         }
-        return CoreLibraryScan(null, issue)
+        return CoreLibraryScan(null, null, issue)
     }
 
     private fun isArm64Elf(input: InputStream): Boolean {
@@ -206,6 +252,7 @@ internal object BedrockRuntimePreflight {
 
     private data class CoreLibraryScan(
         val location: String?,
+        val nativeLibraryFile: File?,
         val issue: CoreLibraryIssue
     )
 

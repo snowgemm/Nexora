@@ -2,8 +2,11 @@ package com.snowgemm.nexora.runtime
 
 import com.snowgemm.nexora.packages.BedrockSourceArtifactReference
 import com.snowgemm.nexora.packages.BedrockSourceInspection
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -134,7 +137,7 @@ class BedrockRuntimePreflightTest {
         val apk = createApk("base.apk")
         val nativeDirectory = temporaryFolder.newFolder("native-libs")
         File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY)
-            .writeBytes(arm64ElfHeader())
+            .writeBytes(createArm64SharedObject())
         val inspection = createInspection("1.21.80", listOf(apk), nativeDirectory)
 
         val result = evaluate(inspection)
@@ -144,6 +147,106 @@ class BedrockRuntimePreflightTest {
             File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY).absolutePath,
             result.coreLibraryLocation
         )
+        assertEquals("libminecraftpe.so", result.nativeLibraryMetadata?.soname)
+        assertEquals(
+            listOf("liblog.so", "libandroid.so"),
+            result.nativeLibraryMetadata?.neededLibraries
+        )
+        assertTrue(result.nativeLibraryMetadata?.is16KbLoadSegmentAligned == true)
+    }
+
+    @Test
+    fun reportsNon16KbLoadSegmentAlignmentWithoutClaimingRuntimeReadiness() {
+        val apk = createApk("base.apk")
+        val nativeDirectory = temporaryFolder.newFolder("native-4k")
+        File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY)
+            .writeBytes(createArm64SharedObject(loadAlignment = 0x1000L))
+
+        val result = evaluate(createInspection("1.21.80", listOf(apk), nativeDirectory))
+
+        assertTrue(result.candidateForHostedRuntimeCompatibilityTest)
+        assertFalse(result.nativeLibraryMetadata?.is16KbLoadSegmentAligned == true)
+        assertTrue(result.formatSummary().contains("not aligned"))
+        assertTrue(result.formatSummary().contains("Not launch-ready"))
+    }
+
+    @Test
+    fun blocksMalformedElfProgramHeaderMetadataInNativeLibraryDirectory() {
+        val apk = createApk("base.apk")
+        val nativeDirectory = temporaryFolder.newFolder("native-malformed")
+        File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY)
+            .writeBytes(createArm64SharedObject(programHeaderOffset = 0x7fffL))
+
+        val result = evaluate(createInspection("1.21.80", listOf(apk), nativeDirectory))
+
+        assertFalse(result.candidateForHostedRuntimeCompatibilityTest)
+        assertTrue(result.blockers.any { it.code == "CORE_LIBRARY_ELF_METADATA_INVALID" })
+    }
+
+    private fun createArm64SharedObject(
+        loadAlignment: Long = 0x4000L,
+        programHeaderOffset: Long = 64L
+    ): ByteArray {
+        val names = listOf("liblog.so", "libandroid.so", "libminecraftpe.so")
+        val stringTable = ByteArrayOutputStream()
+        val offsets = linkedMapOf<String, Long>()
+        stringTable.write(0)
+        names.forEach { name ->
+            offsets[name] = stringTable.size().toLong()
+            stringTable.write(name.toByteArray(Charsets.UTF_8))
+            stringTable.write(0)
+        }
+        val strings = stringTable.toByteArray()
+        val dynamicEntries = listOf(
+            1L to offsets.getValue("liblog.so"),
+            1L to offsets.getValue("libandroid.so"),
+            5L to 0x10300L,
+            10L to strings.size.toLong(),
+            14L to offsets.getValue("libminecraftpe.so"),
+            0L to 0L
+        )
+        val bytes = ByteArray(0x400 + strings.size)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        bytes[0] = 0x7f
+        bytes[1] = 'E'.code.toByte()
+        bytes[2] = 'L'.code.toByte()
+        bytes[3] = 'F'.code.toByte()
+        bytes[4] = 2
+        bytes[5] = 1
+        bytes[6] = 1
+        buffer.putShort(16, 3.toShort())
+        buffer.putShort(18, 183.toShort())
+        buffer.putInt(20, 1)
+        buffer.putLong(32, programHeaderOffset)
+        buffer.putShort(52, 64.toShort())
+        buffer.putShort(54, 56.toShort())
+        buffer.putShort(56, 2.toShort())
+
+        buffer.position(64)
+        buffer.putInt(1)
+        buffer.putInt(5)
+        buffer.putLong(0L)
+        buffer.putLong(0x10000L)
+        buffer.putLong(0L)
+        buffer.putLong(bytes.size.toLong())
+        buffer.putLong(bytes.size.toLong())
+        buffer.putLong(loadAlignment)
+        buffer.putInt(2)
+        buffer.putInt(6)
+        buffer.putLong(0x200L)
+        buffer.putLong(0x10200L)
+        buffer.putLong(0L)
+        buffer.putLong((dynamicEntries.size * 16).toLong())
+        buffer.putLong((dynamicEntries.size * 16).toLong())
+        buffer.putLong(8L)
+
+        buffer.position(0x200)
+        dynamicEntries.forEach { (tag, value) ->
+            buffer.putLong(tag)
+            buffer.putLong(value)
+        }
+        System.arraycopy(strings, 0, bytes, 0x300, strings.size)
+        return bytes
     }
 
     private fun evaluate(

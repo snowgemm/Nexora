@@ -66,9 +66,13 @@ Nexora now performs a bounded, read-only preflight after source inspection:
 
 - Android API 28 or later and the device-reported `arm64-v8a` ABI.
 - Minecraft version labels at or above the upstream baseline `1.21.80`; the parser also accepts newer two-part labels such as `26.10`.
-- The installed source must expose `libminecraftpe.so` either in Android's native-library directory or under `lib/arm64-v8a/` in a base/split APK. Nexora reads only the first 20 bytes of the ELF header to confirm ELF64, little-endian, AArch64 (`e_machine=183`).
+- The installed source must expose `libminecraftpe.so` either in Android's native-library directory or under `lib/arm64-v8a/` in a base/split APK. Nexora validates the ELF64, little-endian, AArch64 header.
+- When Android exposes the library as a normal file in `nativeLibraryDir`, a bounded read-only ELF64 parser validates the shared-object/program-header structure, inventories `DT_NEEDED` and `DT_SONAME`, and reports the minimum `PT_LOAD p_align` plus whether every load segment meets the 16 KiB alignment rule. Malformed offsets, segment ranges, dynamic tables and string references are rejected.
+- When the library is found only inside a base/split APK, Nexora checks its header through the ZIP entry stream but deliberately does not extract the native library just to produce an ELF dependency/alignment report. That audit remains unavailable until Android exposes the installed library file.
 
-The preflight does not extract, copy or load the library. It reports only **candidate for compatibility testing**, never runtime readiness. Android API/ABI/version thresholds are an upstream reference baseline from [LeviLauncher Android requirements](https://levimc.org/LeviLauncher/guide/requirements-installation?platform=android), not a Nexora support guarantee. A passing result still does not establish the package's trusted signing identity, purchase/entitlement, Java/JNI compatibility, full native dependency closure, or real-device launch behavior. The Play button remains disabled.
+The preflight does not extract, copy or load the library. Its 16 KiB result is limited to ELF `PT_LOAD` alignment; it does not validate APK ZIP alignment, every `GNU_RELRO` edge case, runtime linker namespace visibility, dependency availability, or actual device page size. A list of `DT_NEEDED` names is an inventory, not dependency-resolution proof. It reports only **candidate for compatibility testing**, never runtime readiness. Android API/ABI/version thresholds are an upstream reference baseline from [LeviLauncher Android requirements](https://levimc.org/LeviLauncher/guide/requirements-installation?platform=android), not a Nexora support guarantee. A passing result still does not establish the package's trusted signing identity, purchase/entitlement, Java/JNI compatibility, full native dependency closure, or real-device launch behavior. The Play button remains disabled.
+
+For Android's complete 16 KB compatibility requirements, see the [official Android page-size guidance](https://developer.android.com/guide/practices/page-sizes).
 
 ## 3. Runtime architecture
 
