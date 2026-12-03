@@ -2,7 +2,7 @@ name: Android App and JNI CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, test]
     tags: ["v*"]
     paths:
       - "Cargo.toml"

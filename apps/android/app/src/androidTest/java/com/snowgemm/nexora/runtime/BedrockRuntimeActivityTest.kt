@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -276,29 +277,18 @@ class BedrockRuntimeActivityTest {
             targetContext.cacheDir,
             "nexora-loader-${UUID.randomUUID()}.txt"
         ).apply { writeText(expected) }
+        val callbackInvocations = AtomicInteger()
         val assetsProvider = object : AssetsProvider {
             override fun loadAssetFd(
                 path: String,
                 accessMode: Int
             ): AssetFileDescriptor? {
                 if (path != "assets/$assetName") return null
-                val descriptor = ParcelFileDescriptor.open(
-                    providerAsset,
-                    ParcelFileDescriptor.MODE_READ_ONLY
-                )
-                return AssetFileDescriptor(descriptor, 0, providerAsset.length())
+                callbackInvocations.incrementAndGet()
+                return null
             }
         }
-        val testApk = File(
-            testContext.applicationInfo.sourceDir
-                ?: throw AssertionError("Instrumentation APK path is unavailable.")
-        )
-        val provider = ParcelFileDescriptor.open(
-            testApk,
-            ParcelFileDescriptor.MODE_READ_ONLY
-        ).use { descriptor ->
-            ResourcesProvider.loadFromApk(descriptor, assetsProvider)
-        }
+        val provider = ResourcesProvider.empty(assetsProvider)
         val loader = ResourcesLoader()
         try {
             instrumentation.runOnMainSync {
