@@ -153,6 +153,8 @@ class BedrockRuntimePreflightTest {
             result.nativeLibraryMetadata?.neededLibraries
         )
         assertTrue(result.nativeLibraryMetadata?.is16KbLoadSegmentAligned == true)
+        assertEquals(1, result.nativeLibraryMetadata?.relroSegmentCount)
+        assertTrue(result.nativeLibraryMetadata?.is16KbRelroCompliant == true)
     }
 
     @Test
@@ -183,9 +185,90 @@ class BedrockRuntimePreflightTest {
         assertTrue(result.blockers.any { it.code == "CORE_LIBRARY_ELF_METADATA_INVALID" })
     }
 
+    @Test
+    fun acceptsElfWithoutGnuRelroSegment() {
+        val apk = createApk("base.apk")
+        val nativeDirectory = temporaryFolder.newFolder("native-no-relro")
+        File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY).writeBytes(
+            createArm64SharedObject(includeRelro = false)
+        )
+
+        val metadata = requireNotNull(
+            evaluate(createInspection("1.21.80", listOf(apk), nativeDirectory)).nativeLibraryMetadata
+        )
+
+        assertEquals(0, metadata.relroSegmentCount)
+        assertTrue(metadata.is16KbRelroCompliant)
+    }
+
+    @Test
+    fun reportsUnalignedRelroWhenWritableDataFollowsInSameLoadSegment() {
+        val apk = createApk("base.apk")
+        val nativeDirectory = temporaryFolder.newFolder("native-relro-unaligned")
+        File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY).writeBytes(
+            createArm64SharedObject(
+                relroVirtualAddress = 0x10300L,
+                relroMemorySize = 0x100L,
+                writableLoadMemorySize = 0x5000L
+            )
+        )
+
+        val result = evaluate(createInspection("1.21.80", listOf(apk), nativeDirectory))
+        val metadata = requireNotNull(result.nativeLibraryMetadata)
+
+        assertTrue(result.candidateForHostedRuntimeCompatibilityTest)
+        assertFalse(metadata.is16KbRelroCompliant)
+        assertTrue(result.formatSummary().contains("16 KiB GNU_RELRO rule: not compliant"))
+    }
+
+    @Test
+    fun acceptsRelroEndAlignedAt16KbWhenWritableDataFollows() {
+        val apk = createApk("base.apk")
+        val nativeDirectory = temporaryFolder.newFolder("native-relro-aligned")
+        File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY).writeBytes(
+            createArm64SharedObject(
+                relroVirtualAddress = 0x10000L,
+                relroMemorySize = 0x4000L,
+                writableLoadMemorySize = 0x5000L
+            )
+        )
+
+        val metadata = requireNotNull(
+            evaluate(createInspection("1.21.80", listOf(apk), nativeDirectory)).nativeLibraryMetadata
+        )
+
+        assertEquals(1, metadata.relroSegmentCount)
+        assertTrue(metadata.is16KbRelroCompliant)
+    }
+
+    @Test
+    fun acceptsUnalignedRelroThatEndsAtWritableLoadBoundary() {
+        val apk = createApk("base.apk")
+        val nativeDirectory = temporaryFolder.newFolder("native-relro-load-boundary")
+        File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY).writeBytes(
+            createArm64SharedObject(
+                relroVirtualAddress = 0x10300L,
+                relroMemorySize = 0x100L,
+                loadFileSize = 0x400L,
+                writableLoadMemorySize = 0x400L
+            )
+        )
+
+        val metadata = requireNotNull(
+            evaluate(createInspection("1.21.80", listOf(apk), nativeDirectory)).nativeLibraryMetadata
+        )
+
+        assertTrue(metadata.is16KbRelroCompliant)
+    }
+
     private fun createArm64SharedObject(
         loadAlignment: Long = 0x4000L,
-        programHeaderOffset: Long = 64L
+        programHeaderOffset: Long = 64L,
+        includeRelro: Boolean = true,
+        relroVirtualAddress: Long? = null,
+        relroMemorySize: Long = 0x100L,
+        loadFileSize: Long? = null,
+        writableLoadMemorySize: Long? = null
     ): ByteArray {
         val names = listOf("liblog.so", "libandroid.so", "libminecraftpe.so")
         val stringTable = ByteArrayOutputStream()
@@ -206,6 +289,15 @@ class BedrockRuntimePreflightTest {
             0L to 0L
         )
         val bytes = ByteArray(0x400 + strings.size)
+        val actualLoadFileSize = loadFileSize ?: bytes.size.toLong()
+        require(actualLoadFileSize in 1..bytes.size.toLong())
+        val actualRelroAddress = relroVirtualAddress
+            ?: (0x10000L + actualLoadFileSize - relroMemorySize)
+        val actualRelroOffset = actualRelroAddress - 0x10000L
+        require(actualRelroOffset >= 0L && actualRelroOffset <= actualLoadFileSize)
+        val actualRelroFileSize = minOf(relroMemorySize, actualLoadFileSize - actualRelroOffset)
+        val actualLoadMemorySize = writableLoadMemorySize
+            ?: maxOf(actualLoadFileSize, actualRelroAddress + relroMemorySize - 0x10000L)
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         bytes[0] = 0x7f
         bytes[1] = 'E'.code.toByte()
@@ -220,16 +312,16 @@ class BedrockRuntimePreflightTest {
         buffer.putLong(32, programHeaderOffset)
         buffer.putShort(52, 64.toShort())
         buffer.putShort(54, 56.toShort())
-        buffer.putShort(56, 2.toShort())
+        buffer.putShort(56, (if (includeRelro) 3 else 2).toShort())
 
         buffer.position(64)
         buffer.putInt(1)
-        buffer.putInt(5)
+        buffer.putInt(6)
         buffer.putLong(0L)
         buffer.putLong(0x10000L)
         buffer.putLong(0L)
-        buffer.putLong(bytes.size.toLong())
-        buffer.putLong(bytes.size.toLong())
+        buffer.putLong(actualLoadFileSize)
+        buffer.putLong(actualLoadMemorySize)
         buffer.putLong(loadAlignment)
         buffer.putInt(2)
         buffer.putInt(6)
@@ -239,6 +331,16 @@ class BedrockRuntimePreflightTest {
         buffer.putLong((dynamicEntries.size * 16).toLong())
         buffer.putLong((dynamicEntries.size * 16).toLong())
         buffer.putLong(8L)
+        if (includeRelro) {
+            buffer.putInt(0x6474e552)
+            buffer.putInt(4)
+            buffer.putLong(actualRelroOffset)
+            buffer.putLong(actualRelroAddress)
+            buffer.putLong(0L)
+            buffer.putLong(actualRelroFileSize)
+            buffer.putLong(relroMemorySize)
+            buffer.putLong(1L)
+        }
 
         buffer.position(0x200)
         dynamicEntries.forEach { (tag, value) ->

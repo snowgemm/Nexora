@@ -9,7 +9,9 @@ internal data class Elf64NativeLibraryReport(
     val neededLibraries: List<String>,
     val loadSegmentCount: Int,
     val minimumLoadSegmentAlignmentBytes: Long,
-    val is16KbLoadSegmentAligned: Boolean
+    val is16KbLoadSegmentAligned: Boolean,
+    val relroSegmentCount: Int,
+    val is16KbRelroCompliant: Boolean
 )
 
 /** Bounded, read-only inspection of an installed ELF64 shared object. */
@@ -20,6 +22,8 @@ internal object Elf64NativeLibraryInspector {
     private const val EM_AARCH64 = 183
     private const val PT_LOAD = 1L
     private const val PT_DYNAMIC = 2L
+    private const val PT_GNU_RELRO = 0x6474e552L
+    private const val PF_W = 0x2L
     private const val DT_NULL = 0L
     private const val DT_NEEDED = 1L
     private const val DT_STRTAB = 5L
@@ -33,6 +37,7 @@ internal object Elf64NativeLibraryInspector {
 
     private data class ProgramHeader(
         val type: Long,
+        val flags: Long,
         val fileOffset: Long,
         val virtualAddress: Long,
         val fileSize: Long,
@@ -94,11 +99,12 @@ internal object Elf64NativeLibraryInspector {
 
             val loadSegments = ArrayList<ProgramHeader>()
             val dynamicSegments = ArrayList<ProgramHeader>()
+            val relroSegments = ArrayList<ProgramHeader>()
             repeat(programHeaderCount) { index ->
                 val entryOffset = programHeaderOffset + programHeaderEntrySize.toLong() * index
                 input.seek(entryOffset)
                 val segmentType = input.readUnsignedIntLe()
-                input.readUnsignedIntLe()
+                val segmentFlags = input.readUnsignedIntLe()
                 val fileOffset = input.readUnsignedLongLe()
                 val virtualAddress = input.readUnsignedLongLe()
                 input.readUnsignedLongLe()
@@ -106,7 +112,10 @@ internal object Elf64NativeLibraryInspector {
                 val memorySize = input.readUnsignedLongLe()
                 val alignment = input.readUnsignedLongLe()
 
-                if (segmentType == PT_LOAD || segmentType == PT_DYNAMIC) {
+                if (segmentType == PT_LOAD ||
+                    segmentType == PT_DYNAMIC ||
+                    segmentType == PT_GNU_RELRO
+                ) {
                     requireRange(fileOffset, fileSize, fileLength, "ELF segment")
                     if (memorySize < fileSize) {
                         throw IOException("ELF segment memory size is smaller than its file size.")
@@ -123,6 +132,7 @@ internal object Elf64NativeLibraryInspector {
 
                 val segment = ProgramHeader(
                     type = segmentType,
+                    flags = segmentFlags,
                     fileOffset = fileOffset,
                     virtualAddress = virtualAddress,
                     fileSize = fileSize,
@@ -132,6 +142,7 @@ internal object Elf64NativeLibraryInspector {
                 when (segmentType) {
                     PT_LOAD -> loadSegments += segment
                     PT_DYNAMIC -> dynamicSegments += segment
+                    PT_GNU_RELRO -> relroSegments += segment
                 }
             }
 
@@ -173,12 +184,11 @@ internal object Elf64NativeLibraryInspector {
 
             val hasStringReferences = neededOffsets.isNotEmpty() || sonameOffset != null
             if (!hasStringReferences) {
-                return Elf64NativeLibraryReport(
+                return createReport(
                     soname = null,
                     neededLibraries = emptyList(),
-                    loadSegmentCount = loadSegments.size,
-                    minimumLoadSegmentAlignmentBytes = loadSegments.minOf { it.alignment },
-                    is16KbLoadSegmentAligned = loadSegments.all(::is16KbAligned)
+                    loadSegments = loadSegments,
+                    relroSegments = relroSegments
                 )
             }
 
@@ -202,14 +212,59 @@ internal object Elf64NativeLibraryInspector {
                 readDynamicString(input, stringTableFileOffset, strtabSize, offset)
             }
 
-            return Elf64NativeLibraryReport(
+            return createReport(
                 soname = soname,
                 neededLibraries = neededLibraries,
-                loadSegmentCount = loadSegments.size,
-                minimumLoadSegmentAlignmentBytes = loadSegments.minOf { it.alignment },
-                is16KbLoadSegmentAligned = loadSegments.all(::is16KbAligned)
+                loadSegments = loadSegments,
+                relroSegments = relroSegments
             )
         }
+    }
+
+    private fun createReport(
+        soname: String?,
+        neededLibraries: List<String>,
+        loadSegments: List<ProgramHeader>,
+        relroSegments: List<ProgramHeader>
+    ): Elf64NativeLibraryReport = Elf64NativeLibraryReport(
+        soname = soname,
+        neededLibraries = neededLibraries,
+        loadSegmentCount = loadSegments.size,
+        minimumLoadSegmentAlignmentBytes = loadSegments.minOf { it.alignment },
+        is16KbLoadSegmentAligned = loadSegments.all(::is16KbAligned),
+        relroSegmentCount = relroSegments.size,
+        is16KbRelroCompliant = is16KbRelroCompliant(loadSegments, relroSegments)
+    )
+
+    /**
+     * Android's 16 KiB RELRO rule: a writable LOAD may continue after RELRO
+     * only when the RELRO end itself is 16 KiB aligned. Ending at the LOAD
+     * boundary is also valid because no writable data follows in that segment.
+     */
+    private fun is16KbRelroCompliant(
+        loadSegments: List<ProgramHeader>,
+        relroSegments: List<ProgramHeader>
+    ): Boolean = relroSegments.all { relro ->
+        val relroEnd = checkedAdd(relro.virtualAddress, relro.memorySize, "GNU_RELRO end")
+        val writableLoad = loadSegments.firstOrNull { load ->
+            load.flags and PF_W != 0L &&
+                relro.virtualAddress >= load.virtualAddress &&
+                relroEnd <= checkedAdd(load.virtualAddress, load.memorySize, "PT_LOAD end")
+        } ?: throw IOException("GNU_RELRO is not contained in a writable PT_LOAD segment.")
+
+        val writableLoadEnd = checkedAdd(
+            writableLoad.virtualAddress,
+            writableLoad.memorySize,
+            "writable PT_LOAD end"
+        )
+        relroEnd == writableLoadEnd || relroEnd % PAGE_SIZE_16_KB == 0L
+    }
+
+    private fun checkedAdd(left: Long, right: Long, label: String): Long {
+        if (left < 0L || right < 0L || left > Long.MAX_VALUE - right) {
+            throw IOException("ELF $label overflows the supported address range.")
+        }
+        return left + right
     }
 
     private fun mapVirtualAddressToFileOffset(

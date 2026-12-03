@@ -59,6 +59,11 @@ internal data class BedrockRuntimePreflightResult(
                     "ELF minimum PT_LOAD p_align: " +
                         metadata.minimumLoadSegmentAlignmentBytes + " bytes"
                 )
+                appendLine("GNU_RELRO segments: " + metadata.relroSegmentCount)
+                appendLine(
+                    "16 KiB GNU_RELRO rule: " +
+                        if (metadata.is16KbRelroCompliant) "compliant" else "not compliant"
+                )
             }
             nativeLibraryAuditFailure != null ->
                 appendLine("ELF metadata audit: failed (" + nativeLibraryAuditFailure + ")")
