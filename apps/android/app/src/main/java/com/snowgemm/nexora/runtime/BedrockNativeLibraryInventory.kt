@@ -24,6 +24,23 @@ internal data class BedrockNativeLibraryFileAudit(
     val failure: String?
 )
 
+internal data class BedrockNativeDependencyGraph(
+    val inspectedLibraryNames: List<String>,
+    val packagedDependencyNamesWithMetadata: List<String>,
+    val packagedDependencyNamesWithoutMetadata: List<String>,
+    val externalDependencyNames: List<String>,
+    val ambiguousDependencyNames: List<String>,
+    val dependencyCycleCount: Int,
+    val traversalTruncated: Boolean,
+    val inventoryIncomplete: Boolean
+)
+
+private data class BedrockNativeDependencyFrame(
+    val libraryName: String,
+    val metadata: Elf64NativeLibraryReport,
+    var nextDependencyIndex: Int = 0
+)
+
 internal data class BedrockNativeLibraryInventory(
     val apkLibraries: List<BedrockApkNativeLibraryEntry>,
     val nativeDirectoryLibraries: List<BedrockNativeLibraryFileAudit>,
@@ -32,6 +49,117 @@ internal data class BedrockNativeLibraryInventory(
     val nativeDirectoryFailure: String?,
     val wasTruncated: Boolean
 ) {
+    /**
+     * Builds a static DT_NEEDED graph from metadata already inspected in place.
+     * A dependency outside this package inventory is not assumed missing or loadable.
+     */
+    fun dependencyGraph(
+        coreLibraryName: String,
+        coreMetadata: Elf64NativeLibraryReport?
+    ): BedrockNativeDependencyGraph? {
+        val rootMetadata = coreMetadata ?: return null
+        val metadataByFile = LinkedHashMap<String, MutableList<Elf64NativeLibraryReport>>()
+        val maxGraphLibraries = 1_024
+        val maxGraphEdges = 8_192
+
+        fun addMetadata(name: String, metadata: Elf64NativeLibraryReport?) {
+            if (metadata != null) {
+                metadataByFile.getOrPut(name) { mutableListOf() }.add(metadata)
+            }
+        }
+
+        nativeDirectoryLibraries.forEach { addMetadata(it.name, it.metadata) }
+        apkLibraries.forEach { addMetadata(it.name, it.elfMetadata) }
+        addMetadata(coreLibraryName, rootMetadata)
+
+        val packageNames = packageLibraryNames + coreLibraryName
+        val aliases = LinkedHashMap<String, MutableSet<String>>()
+        packageNames.forEach { name ->
+            aliases.getOrPut(name) { linkedSetOf() }.add(name)
+        }
+        metadataByFile.forEach { (fileName, reports) ->
+            reports.mapNotNull { it.soname?.takeIf { value -> value.isNotBlank() } }.forEach { soname ->
+                aliases.getOrPut(soname) { linkedSetOf() }.add(fileName)
+            }
+        }
+
+        val visited = linkedSetOf(coreLibraryName)
+        val activePath = linkedSetOf(coreLibraryName)
+        val packagedWithMetadata = linkedSetOf<String>()
+        val packagedWithoutMetadata = linkedSetOf<String>()
+        val external = linkedSetOf<String>()
+        val ambiguous = linkedSetOf<String>()
+        val pending = arrayListOf(BedrockNativeDependencyFrame(coreLibraryName, rootMetadata))
+        var cycleCount = 0
+        var edgeCount = 0
+        var traversalTruncated = false
+
+        graphLoop@ while (pending.isNotEmpty()) {
+            val frame = pending.last()
+            if (frame.nextDependencyIndex >= frame.metadata.neededLibraries.size) {
+                pending.removeAt(pending.lastIndex)
+                activePath.remove(frame.libraryName)
+                continue
+            }
+            if (edgeCount >= maxGraphEdges) {
+                traversalTruncated = true
+                break
+            }
+
+            val dependencyName = frame.metadata.neededLibraries[frame.nextDependencyIndex++]
+            edgeCount += 1
+            val targets = aliases[dependencyName].orEmpty()
+            when {
+                targets.isEmpty() -> external.add(dependencyName)
+                targets.size > 1 -> ambiguous.add(dependencyName)
+                else -> {
+                    val target = targets.single()
+                    val targetMetadata = metadataByFile[target].orEmpty().distinct()
+                    when {
+                        targetMetadata.size > 1 -> ambiguous.add(dependencyName)
+                        targetMetadata.isEmpty() -> packagedWithoutMetadata.add(target)
+                        else -> {
+                            if (target != coreLibraryName) packagedWithMetadata.add(target)
+                            when {
+                                target in activePath -> cycleCount += 1
+                                target in visited -> Unit
+                                visited.size >= maxGraphLibraries -> {
+                                    traversalTruncated = true
+                                    break@graphLoop
+                                }
+                                else -> {
+                                    visited.add(target)
+                                    activePath.add(target)
+                                    pending.add(BedrockNativeDependencyFrame(target, targetMetadata.single()))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val incomplete = traversalTruncated ||
+            wasTruncated ||
+            apkScanFailures.isNotEmpty() ||
+            apkAlignmentScanFailures.isNotEmpty() ||
+            nativeDirectoryFailure != null ||
+            apkLibraries.any { it.elfInspectionFailure != null } ||
+            nativeDirectoryLibraries.any { it.failure != null } ||
+            packagedWithoutMetadata.isNotEmpty()
+
+        return BedrockNativeDependencyGraph(
+            inspectedLibraryNames = visited.toList().sorted(),
+            packagedDependencyNamesWithMetadata = packagedWithMetadata.toList().sorted(),
+            packagedDependencyNamesWithoutMetadata = packagedWithoutMetadata.toList().sorted(),
+            externalDependencyNames = external.toList().sorted(),
+            ambiguousDependencyNames = ambiguous.toList().sorted(),
+            dependencyCycleCount = cycleCount,
+            traversalTruncated = traversalTruncated,
+            inventoryIncomplete = incomplete
+        )
+    }
+
     val apkLibraryNames: List<String>
         get() = apkLibraries.map { it.name }.distinct().sorted()
 
@@ -115,21 +243,48 @@ internal data class BedrockNativeLibraryInventory(
             appendLine("Native-library inventory reached the safety limit; additional entries were not inspected.")
         }
 
-        if (core != null) {
-            val provided = core.neededLibraries.filter { it in packageLibraryNames }
-            val notInPackage = core.neededLibraries.filterNot { it in packageLibraryNames }
+        dependencyGraph("libminecraftpe.so", core)?.let { graph ->
             fun compact(names: List<String>): String = when {
                 names.isEmpty() -> "none"
                 names.size <= 8 -> names.joinToString(", ")
                 else -> names.take(8).joinToString(", ") + ", +" + (names.size - 8) + " more"
             }
             appendLine(
-                "Core DT_NEEDED entries present in Minecraft package: " + compact(provided)
+                "Static DT_NEEDED graph (not an Android linker test): " +
+                    graph.inspectedLibraryNames.size + " ELF libraries traversed"
             )
             appendLine(
-                "Core DT_NEEDED entries not listed in Minecraft package: " +
-                    compact(notInPackage) + " (may be Android or vendor libraries; not resolved here)"
+                "Package dependencies with ELF metadata: " +
+                    compact(graph.packagedDependencyNamesWithMetadata)
             )
+            if (graph.packagedDependencyNamesWithoutMetadata.isNotEmpty()) {
+                appendLine(
+                    "Package dependencies without ELF metadata: " +
+                        compact(graph.packagedDependencyNamesWithoutMetadata) +
+                        " (compressed, unreadable or invalid entries may stop traversal)"
+                )
+            }
+            if (graph.externalDependencyNames.isNotEmpty()) {
+                appendLine(
+                    "Dependencies outside the Minecraft package inventory: " +
+                        compact(graph.externalDependencyNames) +
+                        " (Android/vendor/runtime candidates; not resolved here)"
+                )
+            }
+            if (graph.ambiguousDependencyNames.isNotEmpty()) {
+                appendLine(
+                    "Ambiguous package dependency names: " + compact(graph.ambiguousDependencyNames)
+                )
+            }
+            if (graph.dependencyCycleCount > 0) {
+                appendLine("Static dependency graph cycle edges: " + graph.dependencyCycleCount)
+            }
+            if (graph.traversalTruncated) {
+                appendLine("Static dependency graph reached its traversal safety limit.")
+            }
+            if (graph.inventoryIncomplete) {
+                appendLine("Static dependency graph is incomplete because one or more inventory scans or ELF inspections were incomplete.")
+            }
         }
     }
 }

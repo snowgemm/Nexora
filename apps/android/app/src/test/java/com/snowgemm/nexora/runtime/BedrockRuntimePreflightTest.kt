@@ -261,6 +261,149 @@ class BedrockRuntimePreflightTest {
         assertTrue(metadata.is16KbRelroCompliant)
     }
 
+    @Test
+    fun buildsTransitiveDependencyGraphAndSeparatesUninspectedFromExternalLibraries() {
+        val core = dependencyReport(
+            soname = "libminecraftpe.so",
+            needed = listOf("libhelper.so", "liblog.so")
+        )
+        val helper = dependencyReport(
+            soname = "libhelper.so",
+            needed = listOf("libtransport.so", "libcompressed.so")
+        )
+        val transport = dependencyReport(
+            soname = "libtransport.so",
+            needed = listOf("libm.so")
+        )
+        val inventory = dependencyInventory(
+            apkLibraries = listOf(
+                apkLibraryEntry("libhelper-impl.so", helper),
+                apkLibraryEntry("libtransport.so", transport),
+                apkLibraryEntry("libcompressed.so", metadata = null)
+            )
+        )
+
+        val graph = requireNotNull(inventory.dependencyGraph("libminecraftpe.so", core))
+
+        assertEquals(
+            listOf("libhelper-impl.so", "libminecraftpe.so", "libtransport.so"),
+            graph.inspectedLibraryNames
+        )
+        assertEquals(
+            listOf("libhelper-impl.so", "libtransport.so"),
+            graph.packagedDependencyNamesWithMetadata
+        )
+        assertEquals(
+            listOf("libcompressed.so"),
+            graph.packagedDependencyNamesWithoutMetadata
+        )
+        assertEquals(listOf("liblog.so", "libm.so"), graph.externalDependencyNames)
+        assertTrue(graph.ambiguousDependencyNames.isEmpty())
+        assertEquals(0, graph.dependencyCycleCount)
+        assertTrue(graph.inventoryIncomplete)
+
+        val summary = inventory.formatSummary(core)
+        assertTrue(summary.contains("Static DT_NEEDED graph (not an Android linker test)"))
+        assertTrue(summary.contains("Android/vendor/runtime candidates; not resolved here"))
+        assertTrue(summary.contains("Static dependency graph is incomplete"))
+    }
+
+    @Test
+    fun reportsCyclesWithoutRecursingForever() {
+        val core = dependencyReport(
+            soname = "libminecraftpe.so",
+            needed = listOf("libhelper.so")
+        )
+        val helper = dependencyReport(
+            soname = "libhelper.so",
+            needed = listOf("libminecraftpe.so", "libhelper.so")
+        )
+        val inventory = dependencyInventory(
+            apkLibraries = listOf(apkLibraryEntry("libhelper.so", helper))
+        )
+
+        val graph = requireNotNull(inventory.dependencyGraph("libminecraftpe.so", core))
+
+        assertEquals(
+            listOf("libhelper.so", "libminecraftpe.so"),
+            graph.inspectedLibraryNames
+        )
+        assertTrue(graph.dependencyCycleCount > 0)
+    }
+
+    @Test
+    fun reportsAmbiguousSonameAliasesInsteadOfSelectingAnArbitraryLibrary() {
+        val core = dependencyReport(
+            soname = "libminecraftpe.so",
+            needed = listOf("libshared.so")
+        )
+        val inventory = dependencyInventory(
+            apkLibraries = listOf(
+                apkLibraryEntry("libshared-a.so", dependencyReport("libshared.so", emptyList())),
+                apkLibraryEntry("libshared-b.so", dependencyReport("libshared.so", emptyList()))
+            )
+        )
+
+        val graph = requireNotNull(inventory.dependencyGraph("libminecraftpe.so", core))
+
+        assertEquals(listOf("libshared.so"), graph.ambiguousDependencyNames)
+        assertTrue(graph.packagedDependencyNamesWithMetadata.isEmpty())
+    }
+
+    @Test
+    fun boundsStaticDependencyGraphEdgeTraversal() {
+        val core = dependencyReport(
+            soname = "libminecraftpe.so",
+            needed = (0 until 8_200).map { index -> "libexternal$index.so" }
+        )
+        val graph = requireNotNull(
+            dependencyInventory(emptyList()).dependencyGraph("libminecraftpe.so", core)
+        )
+
+        assertTrue(graph.traversalTruncated)
+        assertTrue(graph.inventoryIncomplete)
+        assertEquals(8_192, graph.externalDependencyNames.size)
+    }
+
+    private fun dependencyInventory(
+        apkLibraries: List<BedrockApkNativeLibraryEntry>
+    ): BedrockNativeLibraryInventory = BedrockNativeLibraryInventory(
+        apkLibraries = apkLibraries,
+        nativeDirectoryLibraries = emptyList(),
+        apkScanFailures = emptyList(),
+        apkAlignmentScanFailures = emptyList(),
+        nativeDirectoryFailure = null,
+        wasTruncated = false
+    )
+
+    private fun apkLibraryEntry(
+        name: String,
+        metadata: Elf64NativeLibraryReport?
+    ): BedrockApkNativeLibraryEntry = BedrockApkNativeLibraryEntry(
+        name = name,
+        sourceApk = "fixture.apk",
+        sizeBytes = 128L,
+        compressionMethod = if (metadata == null) 8 else 0,
+        dataOffsetBytes = null,
+        is16KbDataAligned = null,
+        zipAlignmentFailure = null,
+        elfMetadata = metadata,
+        elfInspectionFailure = null
+    )
+
+    private fun dependencyReport(
+        soname: String?,
+        needed: List<String>
+    ): Elf64NativeLibraryReport = Elf64NativeLibraryReport(
+        soname = soname,
+        neededLibraries = needed,
+        loadSegmentCount = 1,
+        minimumLoadSegmentAlignmentBytes = 16_384L,
+        is16KbLoadSegmentAligned = true,
+        relroSegmentCount = 0,
+        is16KbRelroCompliant = true
+    )
+
     private fun createArm64SharedObject(
         loadAlignment: Long = 0x4000L,
         programHeaderOffset: Long = 64L,

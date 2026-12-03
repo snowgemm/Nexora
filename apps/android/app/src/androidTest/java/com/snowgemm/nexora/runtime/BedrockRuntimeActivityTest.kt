@@ -3,6 +3,7 @@ package com.snowgemm.nexora.runtime
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.lifecycle.Lifecycle
@@ -25,6 +26,7 @@ class BedrockRuntimeActivityTest {
     fun nativeHostRendersProcessesInputAndSurvivesPauseResumeAndShutdown() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
         val instanceId = UUID.randomUUID().toString()
         val instanceRoot = File(context.filesDir, "bedrock/instances/$instanceId")
         val sessionFile = File(instanceRoot, "logs/runtime-session.json")
@@ -70,9 +72,14 @@ class BedrockRuntimeActivityTest {
                 touchPoint[0],
                 touchPoint[1],
                 0
-            )
+            ).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
             try {
-                instrumentation.sendPointerSync(down)
+                assertTrue(
+                    "UiAutomation must inject the touch-down event.",
+                    uiAutomation.injectInputEvent(down, true)
+                )
             } finally {
                 down.recycle()
             }
@@ -84,13 +91,46 @@ class BedrockRuntimeActivityTest {
                 touchPoint[0],
                 touchPoint[1],
                 0
-            )
+            ).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
             try {
-                instrumentation.sendPointerSync(up)
+                assertTrue(
+                    "UiAutomation must inject the touch-up event.",
+                    uiAutomation.injectInputEvent(up, true)
+                )
             } finally {
                 up.recycle()
             }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_A)
+
+            val keyDownTime = SystemClock.uptimeMillis()
+            val keyDown = KeyEvent(
+                keyDownTime,
+                keyDownTime,
+                KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_A,
+                0
+            ).apply {
+                source = InputDevice.SOURCE_KEYBOARD
+            }
+            assertTrue(
+                "UiAutomation must inject the key-down event.",
+                uiAutomation.injectInputEvent(keyDown, true)
+            )
+
+            val keyUp = KeyEvent(
+                keyDownTime,
+                SystemClock.uptimeMillis(),
+                KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_A,
+                0
+            ).apply {
+                source = InputDevice.SOURCE_KEYBOARD
+            }
+            assertTrue(
+                "UiAutomation must inject the key-up event.",
+                uiAutomation.injectInputEvent(keyUp, true)
+            )
 
             val withInput = awaitSession(sessionFile) {
                 it.optLong("touchEvents") >= 2 && it.optLong("keyEvents") >= 1
