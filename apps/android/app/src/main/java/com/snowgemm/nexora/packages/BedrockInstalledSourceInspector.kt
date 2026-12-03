@@ -47,7 +47,8 @@ internal data class BedrockSourceInspection(
     val artifacts: List<BedrockSourceArtifactReference>,
     val nativeLibraryDirectoryAvailable: Boolean,
     val totalApkBytes: Long,
-    val installingPackageName: String?
+    val installingPackageName: String?,
+    val nativeLibraryDirectory: File?
 ) {
     val googlePlayInstallerRecorded: Boolean
         get() = installingPackageName == GOOGLE_PLAY_INSTALLER_PACKAGE_NAME
@@ -174,7 +175,8 @@ internal class BedrockInstalledSourceInspector(
             artifacts = references,
             nativeLibraryDirectoryAvailable = nativeLibraryDirectoryAvailable,
             totalApkBytes = totalBytes,
-            installingPackageName = source.installingPackageName
+            installingPackageName = source.installingPackageName,
+            nativeLibraryDirectory = source.nativeLibraryDirectory
         )
     }
 

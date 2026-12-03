@@ -60,6 +60,16 @@ Primary references:
 - [Android security risks of createPackageContext](https://developer.android.com/privacy-and-security/risks/create-package-context)
 - [Android PackageManager.getInstallSourceInfo](https://developer.android.com/reference/android/content/pm/PackageManager#getInstallSourceInfo(java.lang.String)) — installer provenance only, not proof of game ownership.
 
+### 2.2 Read-only runtime baseline preflight
+
+Nexora now performs a bounded, read-only preflight after source inspection:
+
+- Android API 28 or later and the device-reported `arm64-v8a` ABI.
+- Minecraft version labels at or above the upstream baseline `1.21.80`; the parser also accepts newer two-part labels such as `26.10`.
+- The installed source must expose `libminecraftpe.so` either in Android's native-library directory or under `lib/arm64-v8a/` in a base/split APK. Nexora reads only the first 20 bytes of the ELF header to confirm ELF64, little-endian, AArch64 (`e_machine=183`).
+
+The preflight does not extract, copy or load the library. It reports only **candidate for compatibility testing**, never runtime readiness. Android API/ABI/version thresholds are an upstream reference baseline from [LeviLauncher Android requirements](https://levimc.org/LeviLauncher/guide/requirements-installation?platform=android), not a Nexora support guarantee. A passing result still does not establish the package's trusted signing identity, purchase/entitlement, Java/JNI compatibility, full native dependency closure, or real-device launch behavior. The Play button remains disabled.
+
 ## 3. Runtime architecture
 
 Planned logical layout:
@@ -199,12 +209,13 @@ The automated host test checks native surface creation, input delivery, lifecycl
 ### Milestone B — Installed source inspection and compatibility
 
 - [x] Inspect the installed base/split APK set through PackageManager without copying or downloading the game payload.
+- [x] Add a read-only candidate preflight for Android API, ARM64 ABI, Minecraft version format and the ARM64 ELF header of `libminecraftpe.so`; no extraction, code loading or Play enablement.
 - [x] Validate package identity, current signer metadata, unique split names, readable source paths and APK sizes; unit tests assert that no APK snapshot directory is created.
 - [ ] Validate the installed package context, resource/split access and required native-library paths on physical ARM64 hardware.
 - [ ] Define and test the official-source/entitlement policy. Package metadata and signer hashes alone are not purchase verification.
 - [ ] Validate a current ARM64 Minecraft build's required native libraries, ELF dependencies, JNI facade and asset/split layout.
 
-**Gate:** Nexora must resolve the installed package in place without creating a duplicate APK payload; entitlement and real runtime compatibility remain separate gates.
+**Gate:** Nexora must resolve the installed package in place without creating a duplicate APK payload; the preflight may identify a compatibility-test candidate only. Entitlement and real runtime compatibility remain separate gates.
 
 ### Milestone C — Real Bedrock host
 

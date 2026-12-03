@@ -26,6 +26,8 @@ import com.snowgemm.nexora.packages.BedrockWorldChild
 import com.snowgemm.nexora.packages.BedrockWorldScanReport
 import com.snowgemm.nexora.packages.BedrockWorldScanner
 import com.snowgemm.nexora.packages.BedrockWorldSummary
+import com.snowgemm.nexora.runtime.BedrockRuntimeDeviceProfile
+import com.snowgemm.nexora.runtime.BedrockRuntimePreflight
 import com.snowgemm.nexora.saf.SafDocument
 import com.snowgemm.nexora.saf.SafDocumentGateway
 import com.snowgemm.nexora.saf.PortableDocumentName
@@ -158,7 +160,15 @@ internal class NexoraOperations(context: Context) {
             AndroidInstalledBedrockSourceProvider(applicationContext.packageManager)
         ).inspect()
         cancellationSignal.throwIfCanceled()
-        return inspection.formatSummary()
+        val preflight = BedrockRuntimePreflight.evaluate(
+            inspection = inspection,
+            device = BedrockRuntimeDeviceProfile(
+                sdkInt = Build.VERSION.SDK_INT,
+                supportedAbis = Build.SUPPORTED_ABIS.toList()
+            )
+        )
+        cancellationSignal.throwIfCanceled()
+        return inspection.formatSummary() + "\n\n" + preflight.formatSummary()
     }
 
     fun importBedrockWorld(
