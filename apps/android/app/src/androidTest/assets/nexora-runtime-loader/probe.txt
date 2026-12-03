@@ -1,0 +1,2 @@
+Nexora resource-loader fixture v1
+This asset is packaged only in the Android instrumentation APK.

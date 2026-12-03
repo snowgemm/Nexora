@@ -2,7 +2,13 @@ package com.snowgemm.nexora.runtime
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.AssetFileDescriptor
+import android.content.res.Configuration
+import android.content.res.loader.AssetsProvider
+import android.content.res.loader.ResourcesLoader
+import android.content.res.loader.ResourcesProvider
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -17,6 +23,7 @@ import java.util.UUID
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -227,6 +234,86 @@ class BedrockRuntimeActivityTest {
             assertEquals(0x4E585231L, loadedValue)
         } finally {
             scenario.close()
+        }
+    }
+
+
+    @Test
+    fun loadsAssetsThroughPublicResourcesLoaderWithoutMutatingAppResources() {
+        org.junit.Assume.assumeTrue(
+            "ResourcesLoader requires Android 11 (API 30).",
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        )
+
+        val targetContext = ApplicationProvider.getApplicationContext<Context>()
+        val baseResources = targetContext.resources
+        val isolatedConfiguration = Configuration(baseResources.configuration)
+        isolatedConfiguration.fontScale = baseResources.configuration.fontScale + 0.01f
+        val resourcesContext = targetContext.createConfigurationContext(isolatedConfiguration)
+        assertNotSame(
+            "The loader probe must not mutate the application's shared Resources.",
+            baseResources,
+            resourcesContext.resources
+        )
+        assertNotSame(
+            "The loader probe must use an isolated AssetManager.",
+            baseResources.assets,
+            resourcesContext.assets
+        )
+
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val testContext = instrumentation.context
+        val assetName = "nexora-runtime-loader/probe.txt"
+        val expected = testContext.assets.open(assetName).bufferedReader().use { it.readText() }
+        val targetAlreadyHasAsset = runCatching {
+            targetContext.assets.open(assetName).use { it.readBytes() }
+        }.isSuccess
+        assertFalse("The probe asset must exist only in the instrumentation APK.", targetAlreadyHasAsset)
+
+        // AssetsProvider is the public API for serving file-based assets to a loader.
+        // The callback must return a fresh descriptor because AssetManager owns it.
+        val providerAsset = File(
+            targetContext.cacheDir,
+            "nexora-loader-${UUID.randomUUID()}.txt"
+        ).apply { writeText(expected) }
+        val assetsProvider = object : AssetsProvider {
+            override fun loadAssetFd(
+                path: String,
+                accessMode: Int
+            ): AssetFileDescriptor? {
+                if (path != "assets/$assetName") return null
+                val descriptor = ParcelFileDescriptor.open(
+                    providerAsset,
+                    ParcelFileDescriptor.MODE_READ_ONLY
+                )
+                return AssetFileDescriptor(descriptor, 0, providerAsset.length())
+            }
+        }
+        val testApk = File(
+            testContext.applicationInfo.sourceDir
+                ?: throw AssertionError("Instrumentation APK path is unavailable.")
+        )
+        val provider = ParcelFileDescriptor.open(
+            testApk,
+            ParcelFileDescriptor.MODE_READ_ONLY
+        ).use { descriptor ->
+            ResourcesProvider.loadFromApk(descriptor, assetsProvider)
+        }
+        val loader = ResourcesLoader()
+        try {
+            instrumentation.runOnMainSync {
+                loader.addProvider(provider)
+                resourcesContext.resources.addLoaders(loader)
+            }
+            val actual = resourcesContext.assets.open(assetName).bufferedReader().use { it.readText() }
+            assertEquals(expected, actual)
+        } finally {
+            instrumentation.runOnMainSync {
+                resourcesContext.resources.removeLoaders(loader)
+                loader.clearProviders()
+            }
+            provider.close()
+            providerAsset.delete()
         }
     }
 
