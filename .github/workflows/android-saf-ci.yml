@@ -388,6 +388,8 @@ jobs:
           LLVM_NM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          test -x "$ZIPALIGN"
           DIST_DIR="../../dist/nexora"
           mkdir -p "$DIST_DIR"
 
@@ -514,6 +516,8 @@ jobs:
                 exit 1
               fi
 
+              "$ZIPALIGN" -c -P 16 -v 4 "$APK"
+              echo "Verified 16 KiB native-library ZIP alignment: $APK"
               cp "$APK" "$DIST_DIR/Nexora-$CHANNEL_LABEL-$ABI.apk"
               echo "Verified $CHANNEL_LABEL / $ABI ($VERSION_NAME)"
             done
@@ -582,6 +586,8 @@ jobs:
           set -euo pipefail
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          test -x "$ZIPALIGN"
           OUTPUT_DIR="app/build/outputs/apk/nightly/debug"
           DIST_DIR="../../dist/nexora-runtime-lab"
           mkdir -p "$DIST_DIR"
@@ -638,6 +644,8 @@ jobs:
               echo "::error::Runtime Lab APK signature verification failed: $APK"
               exit 1
             fi
+            "$ZIPALIGN" -c -P 16 -v 4 "$APK"
+            echo "Verified 16 KiB Runtime Lab native-library ZIP alignment: $APK"
 
             cp "$APK" "$DIST_DIR/Nexora-Runtime-Lab-$ABI.apk"
             echo "Verified Runtime Lab / $ABI ($VERSION_NAME)"

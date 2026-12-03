@@ -138,6 +138,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add a debug-only Nexora-owned GameActivity host prototype, native surface renderer, input buffer processing, lifecycle handling, and native session marker written into per-instance storage.
 - [x] Inspect installed Bedrock base/split APK paths, signer metadata, file sizes and Android's recorded installer in place; treat installer metadata as provenance only and never as purchase/license verification.
 - [x] Add read-only Android API/ARM64/version/native-ELF preflight; query kernel page size, inventory all ARM64 `.so` entries from base/split APKs without extraction, and inspect every ELF file exposed by `nativeLibraryDir` for `DT_NEEDED`/SONAME, 16 KiB `PT_LOAD` alignment and GNU RELRO. APK-only entries remain inventory-only. Report compatibility-test candidates only, never Play readiness.
+- [ ] Add CI verification of 16 KiB ZIP alignment for signed Nightly/Stable APKs and Runtime Lab debug APKs; run `zipalign -c -P 16 -v 4` against every ABI output.
 - [ ] Define and verify the official-source/entitlement policy; package metadata and signer hashes alone are not purchase verification.
 - [x] Add an Activity-scoped AppCompat theme for the host without changing the main app theme.
 - [x] Pass the GameActivity host instrumentation test on the Android 35 x86_64 CI emulator; native surface, touch/key input, pause/resume and shutdown are verified.
