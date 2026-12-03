@@ -59,7 +59,7 @@ jobs:
 
       - name: Install Android SDK and NDK
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" "emulator" "system-images;android-35;google_apis;x86_64"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" "emulator" "system-images;android-35;google_apis;x86_64" "system-images;android-36;google_apis_ps16k;x86_64"
           NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           test -d "$NDK_HOME"
           echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
@@ -308,13 +308,131 @@ jobs:
             -PnexoraBuildNumber="$GITHUB_RUN_NUMBER" \
             --no-daemon --stacktrace
 
+      - name: Create and boot Android 16 KB x86_64 emulator
+        id: emulator_16k_boot
+        if: steps.emulator_boot.outcome == 'success' && steps.emulator_test.outcome == 'success'
+        timeout-minutes: 12
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          EMULATOR="$ANDROID_HOME/emulator/emulator"
+          AVD_NAME="nexora-ci-16k"
+          SERIAL="emulator-5556"
+          PORT=5556
+          EMULATOR_LOG="$RUNNER_TEMP/nexora-16k-emulator.log"
+          KVM_LOG="$RUNNER_TEMP/nexora-16k-kvm-preflight.log"
+          PID_FILE="$RUNNER_TEMP/nexora-16k-emulator.pid"
+          test -x "$AVDMANAGER"
+          test -x "$EMULATOR"
+
+          fail_boot() {
+            echo "::error::$1"
+            echo "=== 16 KB ADB device state ==="
+            adb devices -l || true
+            adb -s "$SERIAL" shell getconf PAGE_SIZE || true
+            echo "=== 16 KB emulator process log ==="
+            tail -n 180 "$EMULATOR_LOG" || true
+            echo "=== 16 KB KVM preflight ==="
+            cat "$KVM_LOG" || true
+            exit 1
+          }
+
+          echo "Stopping the 4 KB AVD to keep emulator memory bounded…"
+          adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+          for attempt in $(seq 1 20); do
+            if ! adb devices | grep -q '^emulator-5554[[:space:]]'; then
+              break
+            fi
+            sleep 1
+          done
+          if adb devices | grep -q '^emulator-5554[[:space:]]'; then
+            fail_boot "The Android 35 emulator did not stop before the 16 KB AVD startup."
+          fi
+
+          if ! "$EMULATOR" -accel-check > "$KVM_LOG" 2>&1; then
+            fail_boot "KVM acceleration is unavailable for the 16 KB emulator."
+          fi
+          cat "$KVM_LOG"
+
+          if ! { printf 'no\n' | timeout 90s "$AVDMANAGER" create avd \
+            -n "$AVD_NAME" \
+            -k "system-images;android-36;google_apis_ps16k;x86_64" \
+            -d pixel_2 \
+            -p "$ANDROID_AVD_HOME/$AVD_NAME.avd" \
+            --force; }; then
+            fail_boot "Could not create the Android 16 KB x86_64 AVD within 90 seconds."
+          fi
+
+          if [[ ! -s "$ANDROID_AVD_HOME/$AVD_NAME.ini" || ! -d "$ANDROID_AVD_HOME/$AVD_NAME.avd" ]]; then
+            fail_boot "16 KB AVD creation did not produce its INI and data directory."
+          fi
+          if ! "$EMULATOR" -list-avds | grep -Fxq "$AVD_NAME"; then
+            fail_boot "Android Emulator cannot discover the 16 KB AVD."
+          fi
+
+          adb start-server
+          "$EMULATOR" -avd "$AVD_NAME" \
+            -port "$PORT" -memory 3072 -accel auto \
+            -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot -no-metrics -verbose \
+            > "$EMULATOR_LOG" 2>&1 &
+          EMULATOR_PID=$!
+          echo "$EMULATOR_PID" > "$PID_FILE"
+
+          if ! timeout 90s adb -s "$SERIAL" wait-for-device; then
+            fail_boot "The 16 KB emulator did not register with ADB within 90 seconds."
+          fi
+
+          booted=false
+          for attempt in $(seq 1 120); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              fail_boot "The 16 KB emulator process exited before Android finished booting."
+            fi
+            boot_state="$(timeout 5s adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$boot_state" == "1" ]]; then
+              booted=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$booted" != true ]]; then
+            fail_boot "The Android 16 KB emulator did not finish booting within the bounded startup window."
+          fi
+
+          PAGE_SIZE="$(timeout 10s adb -s "$SERIAL" shell getconf PAGE_SIZE | tr -d '\r')"
+          if [[ "$PAGE_SIZE" != "16384" ]]; then
+            fail_boot "Expected a 16384-byte page-size environment; adb reported '$PAGE_SIZE'."
+          fi
+          echo "Verified Android 16 KB emulator page size: $PAGE_SIZE bytes."
+          echo "ANDROID_SERIAL=$SERIAL" >> "$GITHUB_ENV"
+          adb -s "$SERIAL" shell wm dismiss-keyguard || true
+          adb -s "$SERIAL" shell settings put global window_animation_scale 0
+          adb -s "$SERIAL" shell settings put global transition_animation_scale 0
+          adb -s "$SERIAL" shell settings put global animator_duration_scale 0
+
+      - name: Run GameActivity host instrumentation tests on 16 KB emulator
+        id: emulator_16k_test
+        if: steps.emulator_16k_boot.outcome == 'success'
+        timeout-minutes: 15
+        continue-on-error: true
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          PAGE_SIZE="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+          test "$PAGE_SIZE" = "16384"
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
+
       - name: Capture emulator diagnostics
-        if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure')
+        if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure' || steps.emulator_16k_boot.outcome == 'failure' || steps.emulator_16k_test.outcome == 'failure')
         shell: bash
         run: |
           set +e
           timeout 10s adb devices -l > "$RUNNER_TEMP/nexora-adb-devices.txt" 2>&1
           timeout 15s adb -s emulator-5554 logcat -d -v threadtime > "$RUNNER_TEMP/nexora-emulator-logcat.txt" 2>&1
+          timeout 15s adb -s emulator-5556 shell getconf PAGE_SIZE > "$RUNNER_TEMP/nexora-16k-page-size.txt" 2>&1
+          timeout 15s adb -s emulator-5556 logcat -d -v threadtime > "$RUNNER_TEMP/nexora-16k-emulator-logcat.txt" 2>&1
           echo "=== ADB devices ==="
           cat "$RUNNER_TEMP/nexora-adb-devices.txt" 2>/dev/null || true
           echo "=== Emulator logcat ==="
@@ -323,11 +441,19 @@ jobs:
           cat "$RUNNER_TEMP/nexora-kvm-preflight.log" 2>/dev/null || true
           echo "=== Emulator process log ==="
           tail -n 180 "$RUNNER_TEMP/nexora-emulator.log" 2>/dev/null || true
+          echo "=== 16 KB page size ==="
+          cat "$RUNNER_TEMP/nexora-16k-page-size.txt" 2>/dev/null || true
+          echo "=== 16 KB emulator logcat ==="
+          tail -n 400 "$RUNNER_TEMP/nexora-16k-emulator-logcat.txt" 2>/dev/null || true
+          echo "=== 16 KB emulator process log ==="
+          tail -n 180 "$RUNNER_TEMP/nexora-16k-emulator.log" 2>/dev/null || true
+          echo "=== 16 KB KVM preflight ==="
+          cat "$RUNNER_TEMP/nexora-16k-kvm-preflight.log" 2>/dev/null || true
           echo "=== Emulator processes ==="
           ps -ef | grep '[e]mulator' || true
 
       - name: Upload emulator diagnostics
-        if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure')
+        if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure' || steps.emulator_16k_boot.outcome == 'failure' || steps.emulator_16k_test.outcome == 'failure')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: nexora-emulator-diagnostics-${{ github.sha }}
@@ -337,6 +463,11 @@ jobs:
             ${{ runner.temp }}/nexora-emulator.pid
             ${{ runner.temp }}/nexora-adb-devices.txt
             ${{ runner.temp }}/nexora-emulator-logcat.txt
+            ${{ runner.temp }}/nexora-16k-emulator.log
+            ${{ runner.temp }}/nexora-16k-emulator.pid
+            ${{ runner.temp }}/nexora-16k-kvm-preflight.log
+            ${{ runner.temp }}/nexora-16k-page-size.txt
+            ${{ runner.temp }}/nexora-16k-emulator-logcat.txt
             apps/android/app/build/reports/androidTests/connected/
             apps/android/app/build/outputs/androidTest-results/connected/
           if-no-files-found: ignore
@@ -750,6 +881,8 @@ jobs:
         env:
           EMULATOR_BOOT_OUTCOME: ${{ steps.emulator_boot.outcome }}
           EMULATOR_TEST_OUTCOME: ${{ steps.emulator_test.outcome }}
+          EMULATOR_16K_BOOT_OUTCOME: ${{ steps.emulator_16k_boot.outcome }}
+          EMULATOR_16K_TEST_OUTCOME: ${{ steps.emulator_16k_test.outcome }}
         run: |
           if [[ "$EMULATOR_BOOT_OUTCOME" != "success" ]]; then
             echo "::error::Android emulator boot did not pass (outcome: $EMULATOR_BOOT_OUTCOME)."
@@ -759,4 +892,12 @@ jobs:
             echo "::error::GameActivity instrumentation tests did not pass (outcome: $EMULATOR_TEST_OUTCOME)."
             exit 1
           fi
-          echo "Android emulator boot and GameActivity instrumentation tests passed."
+          if [[ "$EMULATOR_16K_BOOT_OUTCOME" != "success" ]]; then
+            echo "::error::16 KB Android emulator boot did not pass (outcome: $EMULATOR_16K_BOOT_OUTCOME)."
+            exit 1
+          fi
+          if [[ "$EMULATOR_16K_TEST_OUTCOME" != "success" ]]; then
+            echo "::error::GameActivity instrumentation tests did not pass on the 16 KB emulator (outcome: $EMULATOR_16K_TEST_OUTCOME)."
+            exit 1
+          fi
+          echo "Android 4 KB and 16 KB emulator boot plus GameActivity instrumentation tests passed."
