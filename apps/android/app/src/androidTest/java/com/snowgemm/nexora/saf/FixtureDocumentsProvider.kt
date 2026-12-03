@@ -146,7 +146,14 @@ class FixtureDocumentsProvider : DocumentsProvider() {
     }
 
     private fun rootDirectory(): File {
-        val root = File(requireNotNull(context).filesDir, ROOT_DIRECTORY_NAME).canonicalFile
+        val providerContext = requireNotNull(context)
+        val storageBase = providerContext.externalCacheDir
+            ?: providerContext.getExternalFilesDir(null)
+            ?: throw IOException("External app-specific storage is unavailable for the provider fixture")
+        if (!storageBase.exists() && !storageBase.mkdirs()) {
+            throw IOException("Could not create provider fixture storage")
+        }
+        val root = File(storageBase, ROOT_DIRECTORY_NAME).canonicalFile
         if (!root.exists() && !root.mkdirs()) {
             throw IOException("Could not create the DocumentsProvider fixture root")
         }
@@ -213,13 +220,27 @@ class FixtureDocumentsProvider : DocumentsProvider() {
 
         fun reset(context: Context): File {
             failedWriteDocumentId = null
-            val root = File(context.filesDir, ROOT_DIRECTORY_NAME)
-            root.deleteRecursively()
-            if (!root.mkdirs()) throw IOException("Could not reset the DocumentsProvider fixture")
+            val storageBase = context.externalCacheDir
+                ?: context.getExternalFilesDir(null)
+                ?: throw IOException("External app-specific storage is unavailable for the provider fixture")
+            if (!storageBase.exists() && !storageBase.mkdirs()) {
+                throw IOException("Could not create provider fixture storage")
+            }
+            val root = File(storageBase, ROOT_DIRECTORY_NAME)
+            if (root.exists() && !root.deleteRecursively()) {
+                throw IOException("Could not clear the DocumentsProvider fixture")
+            }
+            if (!root.mkdirs() && !root.isDirectory) {
+                throw IOException("Could not reset the DocumentsProvider fixture")
+            }
             return root
         }
 
-        fun grantTree(context: Context, modeFlags: Int): Uri {
+        fun grantTree(
+            providerContext: Context,
+            targetContext: Context,
+            modeFlags: Int
+        ): Uri {
             require(
                 modeFlags == Intent.FLAG_GRANT_READ_URI_PERMISSION ||
                     modeFlags == Intent.FLAG_GRANT_WRITE_URI_PERMISSION ||
@@ -229,14 +250,14 @@ class FixtureDocumentsProvider : DocumentsProvider() {
                         )
             )
             val treeUri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, ROOT_ID)
-            context.grantUriPermission(
-                context.packageName,
+            providerContext.grantUriPermission(
+                targetContext.packageName,
                 treeUri,
                 modeFlags or
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
                     Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
             )
-            context.contentResolver.takePersistableUriPermission(treeUri, modeFlags)
+            targetContext.contentResolver.takePersistableUriPermission(treeUri, modeFlags)
             return treeUri
         }
 

@@ -15,12 +15,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 
 @RunWith(AndroidJUnit4::class)
 class SafTreeGatewayDocumentsProviderTest {
+    private val instrumentation
+        get() = InstrumentationRegistry.getInstrumentation()
+
+    /** Context of the DocumentsProvider APK. */
+    private val providerContext: Context
+        get() = instrumentation.context
+
+    /** The launcher app that consumes the persisted URI grant. */
     private val context: Context
-        get() = InstrumentationRegistry.getInstrumentation().context
+        get() = instrumentation.targetContext
 
     @Test
     fun importsNestedDocumentsAndPreservesEmptyDirectories() {
-        val root = FixtureDocumentsProvider.reset(context)
+        val root = FixtureDocumentsProvider.reset(providerContext)
         File(root, "minecraftWorlds/World One/db").apply { mkdirs() }
         File(root, "minecraftWorlds/World One/empty-folder").mkdirs()
         File(root, "minecraftWorlds/World One/level.dat").writeText("level-data")
@@ -61,7 +69,7 @@ class SafTreeGatewayDocumentsProviderTest {
 
     @Test
     fun exportsWorkspaceIntoNewProviderDirectoryAndReadsItBack() {
-        val root = FixtureDocumentsProvider.reset(context)
+        val root = FixtureDocumentsProvider.reset(providerContext)
         withTreeGrant(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         ) { grant ->
@@ -97,7 +105,7 @@ class SafTreeGatewayDocumentsProviderTest {
 
     @Test
     fun removesEveryCreatedDocumentAfterProviderWriteFailure() {
-        val root = FixtureDocumentsProvider.reset(context)
+        val root = FixtureDocumentsProvider.reset(providerContext)
         withTreeGrant(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         ) { grant ->
@@ -128,8 +136,9 @@ class SafTreeGatewayDocumentsProviderTest {
 
     @Test
     fun rejectsARevokedPersistedTreeGrantBeforeQueryingProvider() {
-        FixtureDocumentsProvider.reset(context)
+        FixtureDocumentsProvider.reset(providerContext)
         val uri = FixtureDocumentsProvider.grantTree(
+            providerContext,
             context,
             Intent.FLAG_GRANT_READ_URI_PERMISSION
         )
@@ -145,13 +154,13 @@ class SafTreeGatewayDocumentsProviderTest {
             assertTrue(failure is IOException)
             assertTrue(failure?.message.orEmpty().contains("permission"))
         } finally {
-            context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            providerContext.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 
     @Test
     fun observesCancellationBeforeStartingTreeImport() {
-        val root = FixtureDocumentsProvider.reset(context)
+        val root = FixtureDocumentsProvider.reset(providerContext)
         File(root, "world").mkdirs()
         withTreeGrant(Intent.FLAG_GRANT_READ_URI_PERMISSION) { grant ->
             val signal = android.os.CancellationSignal().apply { cancel() }
@@ -175,7 +184,7 @@ class SafTreeGatewayDocumentsProviderTest {
         modeFlags: Int,
         block: (SafPersistedGrant) -> Unit
     ) {
-        val uri = FixtureDocumentsProvider.grantTree(context, modeFlags)
+        val uri = FixtureDocumentsProvider.grantTree(providerContext, context, modeFlags)
         val grant = SafPersistedGrant(
             uriString = uri.toString(),
             modeFlags = modeFlags,
@@ -190,7 +199,7 @@ class SafTreeGatewayDocumentsProviderTest {
             block(grant)
         } finally {
             grant.release(context.contentResolver)
-            context.revokeUriPermission(uri, modeFlags)
+            providerContext.revokeUriPermission(uri, modeFlags)
         }
     }
 }
