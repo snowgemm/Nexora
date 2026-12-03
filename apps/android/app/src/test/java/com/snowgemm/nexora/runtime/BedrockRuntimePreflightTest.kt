@@ -419,6 +419,84 @@ class BedrockRuntimePreflightTest {
         assertTrue(result.formatSummary().contains("APK-only libraries not extracted for inspection: 1"))
     }
 
+    @Test
+    fun reportsUnalignedStoredNativeLibraryZipDataOffsetWithoutExtractingIt() {
+        val apk = createStoredApk("stored-unaligned.apk", alignTo16Kb = false)
+        val beforeLength = apk.length()
+
+        val entry = evaluate(createInspection("1.21.80", listOf(apk)))
+            .nativeLibraryInventory.apkLibraries.single()
+
+        assertEquals(0, entry.compressionMethod)
+        assertTrue(entry.dataOffsetBytes != null)
+        assertFalse(entry.is16KbDataAligned == true)
+        assertEquals(false, entry.is16KbDataAligned)
+        assertEquals(beforeLength, apk.length())
+    }
+
+    @Test
+    fun reportsSixteenKilobyteAlignedStoredNativeLibraryZipDataOffset() {
+        val apk = createStoredApk("stored-aligned.apk", alignTo16Kb = true)
+
+        val entry = evaluate(createInspection("1.21.80", listOf(apk)))
+            .nativeLibraryInventory.apkLibraries.single()
+
+        assertEquals(0, entry.compressionMethod)
+        assertEquals(16_384L, entry.dataOffsetBytes)
+        assertEquals(true, entry.is16KbDataAligned)
+        assertEquals(null, entry.zipAlignmentFailure)
+    }
+
+    @Test
+    fun doesNotApplyMmapAlignmentRequirementToCompressedNativeLibraries() {
+        val apk = createApk(
+            "compressed.apk",
+            extraNativeLibraries = mapOf("libcompressed.so" to arm64ElfHeader())
+        )
+
+        val entry = evaluate(createInspection("1.21.80", listOf(apk)))
+            .nativeLibraryInventory.apkLibraries.single()
+
+        assertEquals(8, entry.compressionMethod)
+        assertTrue(entry.dataOffsetBytes != null)
+        assertEquals(null, entry.is16KbDataAligned)
+    }
+
+    private fun createStoredApk(name: String, alignTo16Kb: Boolean): File {
+        val file = File(temporaryFolder.root, name)
+        val entryName = "lib/arm64-v8a/libstored.so"
+        val entryNameBytes = entryName.toByteArray(Charsets.UTF_8)
+        val payload = arm64ElfHeader()
+        val extraLength = if (alignTo16Kb) {
+            (16_384 - ((30 + entryNameBytes.size) % 16_384)) % 16_384
+        } else {
+            0
+        }
+        val localExtra = ByteArray(extraLength)
+        if (extraLength >= 4) {
+            localExtra[0] = 0xfe.toByte()
+            localExtra[1] = 0xca.toByte()
+            val extraPayloadLength = extraLength - 4
+            localExtra[2] = (extraPayloadLength and 0xff).toByte()
+            localExtra[3] = ((extraPayloadLength ushr 8) and 0xff).toByte()
+        }
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        val entry = ZipEntry(entryName).apply {
+            method = ZipEntry.STORED
+            size = payload.size.toLong()
+            compressedSize = payload.size.toLong()
+            this.crc = crc
+            extra = localExtra.takeIf { it.isNotEmpty() }
+        }
+
+        ZipOutputStream(FileOutputStream(file)).use { zip ->
+            zip.putNextEntry(entry)
+            zip.write(payload)
+            zip.closeEntry()
+        }
+        return file
+    }
+
     private fun evaluate(
         inspection: BedrockSourceInspection,
         sdkInt: Int = 35,

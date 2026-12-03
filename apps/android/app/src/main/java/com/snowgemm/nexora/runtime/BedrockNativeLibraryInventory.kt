@@ -8,7 +8,11 @@ import java.util.zip.ZipFile
 internal data class BedrockApkNativeLibraryEntry(
     val name: String,
     val sourceApk: String,
-    val sizeBytes: Long?
+    val sizeBytes: Long?,
+    val compressionMethod: Int?,
+    val dataOffsetBytes: Long?,
+    val is16KbDataAligned: Boolean?,
+    val zipAlignmentFailure: String?
 )
 
 internal data class BedrockNativeLibraryFileAudit(
@@ -22,6 +26,7 @@ internal data class BedrockNativeLibraryInventory(
     val apkLibraries: List<BedrockApkNativeLibraryEntry>,
     val nativeDirectoryLibraries: List<BedrockNativeLibraryFileAudit>,
     val apkScanFailures: List<String>,
+    val apkAlignmentScanFailures: List<String>,
     val nativeDirectoryFailure: String?,
     val wasTruncated: Boolean
 ) {
@@ -46,10 +51,32 @@ internal data class BedrockNativeLibraryInventory(
         appendLine("Native-library files exposed by Android: " + nativeDirectoryLibraries.size)
         appendLine("ELF metadata inspected: " + inspectedLibraryCount)
         appendLine("APK-only libraries not extracted for inspection: " + apkOnlyLibraryCount)
+        val storedEntries = apkLibraries.filter { it.compressionMethod == 0 }
+        val alignedStoredEntries = storedEntries.count { it.is16KbDataAligned == true }
+        val unalignedStoredEntries = storedEntries.count { it.is16KbDataAligned == false }
+        val unknownStoredEntries = storedEntries.size - alignedStoredEntries - unalignedStoredEntries
+        appendLine("Stored ARM64 .so ZIP entries checked for 16 KiB data offset: " + storedEntries.size)
+        appendLine(
+            "Stored .so ZIP offsets: " + alignedStoredEntries + " aligned, " +
+                unalignedStoredEntries + " unaligned, " + unknownStoredEntries + " unknown"
+        )
+        appendLine(
+            "Compressed ARM64 .so entries (mmap data-offset alignment not applicable): " +
+                apkLibraries.count { it.compressionMethod != null && it.compressionMethod != 0 }
+        )
         val nativeNames = nativeDirectoryLibraries.map { it.name }.toSet()
         apkLibraries.filter { it.name !in nativeNames }.take(6).forEach { entry ->
             val size = entry.sizeBytes?.let { "$it bytes" } ?: "size unknown"
-            appendLine("• " + entry.name + " (" + size + ") from " + entry.sourceApk)
+            val zipStatus = when {
+                entry.zipAlignmentFailure != null -> "ZIP offset unknown: " + entry.zipAlignmentFailure
+                entry.compressionMethod == 0 && entry.is16KbDataAligned == true ->
+                    "stored at 16 KiB-aligned offset " + entry.dataOffsetBytes
+                entry.compressionMethod == 0 && entry.is16KbDataAligned == false ->
+                    "stored at unaligned offset " + entry.dataOffsetBytes
+                entry.compressionMethod == 8 -> "deflated; direct mmap alignment not applicable"
+                else -> "ZIP offset not classified"
+            }
+            appendLine("• " + entry.name + " (" + size + ") from " + entry.sourceApk + "; " + zipStatus)
         }
         if (failedLibraryCount > 0) {
             appendLine("Native-library ELF inspection failures: " + failedLibraryCount)
@@ -59,6 +86,12 @@ internal data class BedrockNativeLibraryInventory(
         }
         if (apkScanFailures.isNotEmpty()) {
             appendLine("APK native-library inventory incomplete: " + apkScanFailures.joinToString(", "))
+        }
+        if (apkAlignmentScanFailures.isNotEmpty()) {
+            appendLine(
+                "APK 16 KiB ZIP data-offset audit incomplete: " +
+                    apkAlignmentScanFailures.joinToString(", ")
+            )
         }
         nativeDirectoryFailure?.let {
             appendLine("Android nativeLibraryDir inventory unavailable: " + it)
@@ -101,8 +134,19 @@ internal object BedrockNativeLibraryInventoryScanner {
         val apkFailures = ArrayList<String>()
         var truncated = false
 
+        val apkAlignmentFailures = ArrayList<String>()
         source.artifacts.forEach { artifact ->
             if (truncated) return@forEach
+            val zipLayouts = try {
+                BedrockNativeLibraryZipInspector.inspect(artifact.sourceFile)
+            } catch (failure: IOException) {
+                apkAlignmentFailures += artifact.sourceFile.name + ": " +
+                    (failure.message ?: "ZIP data-offset inspection failed")
+                emptyMap()
+            } catch (failure: SecurityException) {
+                apkAlignmentFailures += artifact.sourceFile.name + ": access denied"
+                emptyMap()
+            }
             try {
                 ZipFile(artifact.sourceFile).use { apk ->
                     val entries = apk.entries()
@@ -130,10 +174,21 @@ internal object BedrockNativeLibraryInventoryScanner {
                             truncated = true
                             break
                         }
+                        val zipLayout = zipLayouts[entry.name]
+                        val alignmentFailure = zipLayout?.failure
+                            ?: if (zipLayout == null) {
+                                "ZIP local-header layout was unavailable for this entry"
+                            } else {
+                                null
+                            }
                         apkLibraries[key] = BedrockApkNativeLibraryEntry(
                             name = libraryName,
                             sourceApk = artifact.sourceFile.name,
-                            sizeBytes = entry.size.takeIf { it >= 0L }
+                            sizeBytes = entry.size.takeIf { it >= 0L },
+                            compressionMethod = entry.method.takeIf { it >= 0 },
+                            dataOffsetBytes = zipLayout?.dataOffsetBytes,
+                            is16KbDataAligned = zipLayout?.is16KbDataAligned,
+                            zipAlignmentFailure = alignmentFailure
                         )
                     }
                 }
@@ -190,6 +245,7 @@ internal object BedrockNativeLibraryInventoryScanner {
             apkLibraries = apkLibraries.values.toList(),
             nativeDirectoryLibraries = audits,
             apkScanFailures = apkFailures,
+            apkAlignmentScanFailures = apkAlignmentFailures,
             nativeDirectoryFailure = directoryFailure,
             wasTruncated = truncated
         )
