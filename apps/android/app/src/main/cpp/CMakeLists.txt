@@ -34,5 +34,19 @@ target_link_libraries(
     PRIVATE
     android
     log
+    dl
     game-activity::game-activity_static
 )
+
+# This self-owned probe verifies Android's documented APK-FD + ZIP-offset
+# loading path. It is debug-only and is never shipped in release variants.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_sources(nexora_runtime PRIVATE apk_library_loader_probe.cpp)
+
+    add_library(nexora_apk_loader_probe_dep SHARED apk_loader_probe_dep.cpp)
+    target_link_options(nexora_apk_loader_probe_dep PRIVATE "-Wl,-z,max-page-size=16384")
+
+    add_library(nexora_apk_loader_probe SHARED apk_loader_probe.cpp)
+    target_link_options(nexora_apk_loader_probe PRIVATE "-Wl,-z,max-page-size=16384")
+    target_link_libraries(nexora_apk_loader_probe PRIVATE nexora_apk_loader_probe_dep)
+endif()

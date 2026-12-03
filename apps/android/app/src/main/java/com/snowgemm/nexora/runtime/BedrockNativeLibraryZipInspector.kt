@@ -27,9 +27,15 @@ internal object BedrockNativeLibraryZipInspector {
     private const val CENTRAL_DIRECTORY_HEADER_BYTES = 46L
     private const val LOCAL_FILE_HEADER_BYTES = 30L
     private const val PAGE_SIZE_16_KB = 16L * 1024L
-    private const val ARM64_LIBRARY_PREFIX = "lib/arm64-v8a/"
+    private val ABI_PATTERN = Regex("[A-Za-z0-9_-]{1,32}")
 
-    fun inspect(apkFile: File): Map<String, BedrockApkNativeLibraryZipLayout> {
+    fun inspect(
+        apkFile: File,
+        abi: String = "arm64-v8a"
+    ): Map<String, BedrockApkNativeLibraryZipLayout> {
+        if (!ABI_PATTERN.matches(abi)) {
+            throw IOException("The requested native-library ABI is invalid.")
+        }
         if (!apkFile.isFile || !apkFile.canRead()) {
             throw IOException("APK is not a readable regular file.")
         }
@@ -69,6 +75,7 @@ internal object BedrockNativeLibraryZipInspector {
 
             val centralDirectoryEnd = centralDirectoryOffset + centralDirectorySize
             val layouts = LinkedHashMap<String, BedrockApkNativeLibraryZipLayout>()
+            val libraryPrefix = "lib/$abi/"
             var cursor = centralDirectoryOffset
             var directoryEntryIndex = 0
             while (directoryEntryIndex < totalEntries) {
@@ -110,7 +117,7 @@ internal object BedrockNativeLibraryZipInspector {
                     throw IOException("Multi-disk native-library ZIP entries are not supported.")
                 }
                 val entryName = String(entryNameBytes, StandardCharsets.ISO_8859_1)
-                if (!isArm64NativeLibraryPath(entryName)) continue
+                if (!isNativeLibraryPath(entryName, libraryPrefix)) continue
 
                 val layout = when {
                     localHeaderOffset == ZIP64_SENTINEL_32 ->
@@ -257,9 +264,9 @@ internal object BedrockNativeLibraryZipInspector {
         throw IOException("ZIP end-of-central-directory record was not found.")
     }
 
-    private fun isArm64NativeLibraryPath(name: String): Boolean {
-        if (!name.startsWith(ARM64_LIBRARY_PREFIX)) return false
-        val libraryName = name.removePrefix(ARM64_LIBRARY_PREFIX)
+    private fun isNativeLibraryPath(name: String, libraryPrefix: String): Boolean {
+        if (!name.startsWith(libraryPrefix)) return false
+        val libraryName = name.removePrefix(libraryPrefix)
         return libraryName.isNotBlank() && '/' !in libraryName && libraryName.endsWith(".so")
     }
 

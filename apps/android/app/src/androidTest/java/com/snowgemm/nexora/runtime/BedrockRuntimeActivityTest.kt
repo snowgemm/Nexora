@@ -2,6 +2,7 @@ package com.snowgemm.nexora.runtime
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -164,6 +165,69 @@ class BedrockRuntimeActivityTest {
         }
         assertEquals(instanceId, stopped.getString("instanceId"))
         assertFalse(stopped.getBoolean("resumed"))
+    }
+
+
+    @Test
+    fun loadsSelfOwnedLibrariesDirectlyFromStoredApkOffsets() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val abi = Build.SUPPORTED_ABIS.firstOrNull()
+            ?: throw AssertionError("The device did not report a supported ABI.")
+        val apkPaths = listOfNotNull(context.applicationInfo.sourceDir) +
+            context.applicationInfo.splitSourceDirs.orEmpty()
+
+        data class ProbeLocation(
+            val apk: File,
+            val dependencyOffset: Long,
+            val libraryOffset: Long
+        )
+
+        val probe = apkPaths.asSequence().mapNotNull { path ->
+            val apk = File(path)
+            val entries = runCatching {
+                BedrockNativeLibraryZipInspector.inspect(apk, abi)
+            }.getOrNull() ?: return@mapNotNull null
+            val dependency = entries["lib/$abi/libnexora_apk_loader_probe_dep.so"]
+                ?: return@mapNotNull null
+            val library = entries["lib/$abi/libnexora_apk_loader_probe.so"]
+                ?: return@mapNotNull null
+            if (dependency.compressionMethod != 0 ||
+                library.compressionMethod != 0 ||
+                dependency.dataOffsetBytes == null ||
+                library.dataOffsetBytes == null ||
+                dependency.is16KbDataAligned != true ||
+                library.is16KbDataAligned != true ||
+                dependency.failure != null ||
+                library.failure != null
+            ) {
+                throw AssertionError("The packaged probe libraries must be STORED and 16 KiB aligned.")
+            }
+            ProbeLocation(
+                apk = apk,
+                dependencyOffset = dependency.dataOffsetBytes,
+                libraryOffset = library.dataOffsetBytes
+            )
+        }.firstOrNull() ?: throw AssertionError(
+            "Could not locate both STORED, aligned probe libraries in the installed base/split APK set for $abi."
+        )
+
+        val instanceId = UUID.randomUUID().toString()
+        val intent = Intent(context, BedrockRuntimeActivity::class.java)
+            .putExtra(BedrockRuntimeActivity.EXTRA_INSTANCE_ID, instanceId)
+        val scenario = ActivityScenario.launch<BedrockRuntimeActivity>(intent)
+        try {
+            var loadedValue = Long.MIN_VALUE
+            scenario.onActivity {
+                loadedValue = BedrockApkLibraryLoadProbe.load(
+                    probe.apk.absolutePath,
+                    probe.dependencyOffset,
+                    probe.libraryOffset
+                )
+            }
+            assertEquals(0x4E585231L, loadedValue)
+        } finally {
+            scenario.close()
+        }
     }
 
     private fun awaitSession(
