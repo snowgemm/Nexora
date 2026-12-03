@@ -136,7 +136,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Validate first-run SAF picker flows and persisted-grant recovery on Android devices.
 - [x] Research LeviLauncher Android's in-process APK runtime, MB Loader's profiles/world manager, Magic Loader's shader layer, Cinnabar's independent Bedrock client, and Starling's Java Edition Rust client; record the runtime decision in [android-bedrock-runtime.md](android-bedrock-runtime.md).
 - [x] Add a debug-only Nexora-owned GameActivity host prototype, native surface renderer, input buffer processing, lifecycle handling, and native session marker written into per-instance storage.
-- [x] Inspect the installed Bedrock base/split APK paths, signer metadata and file sizes in place; do not copy the APK payload into Nexora storage.
+- [x] Inspect installed Bedrock base/split APK paths, signer metadata, file sizes and Android's recorded installer in place; treat installer metadata as provenance only and never as purchase/license verification.
 - [ ] Define and verify the official-source/entitlement policy; package metadata and signer hashes alone are not purchase verification.
 - [x] Add an Activity-scoped AppCompat theme for the host without changing the main app theme.
 - [x] Pass the GameActivity host instrumentation test on the Android 35 x86_64 CI emulator; native surface, touch/key input, pause/resume and shutdown are verified.

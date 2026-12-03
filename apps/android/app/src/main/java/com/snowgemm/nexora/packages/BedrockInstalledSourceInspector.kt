@@ -10,6 +10,8 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
 
+private const val GOOGLE_PLAY_INSTALLER_PACKAGE_NAME = "com.android.vending"
+
 internal data class BedrockSourceInputArtifact(
     val splitName: String?,
     val sourceFile: File
@@ -22,7 +24,8 @@ internal data class InstalledBedrockSource(
     val lastUpdateTime: Long,
     val currentSignerSha256: Set<String>,
     val artifacts: List<BedrockSourceInputArtifact>,
-    val nativeLibraryDirectory: File?
+    val nativeLibraryDirectory: File?,
+    val installingPackageName: String? = null
 )
 
 internal fun interface InstalledBedrockSourceProvider {
@@ -43,12 +46,25 @@ internal data class BedrockSourceInspection(
     val currentSignerSha256: Set<String>,
     val artifacts: List<BedrockSourceArtifactReference>,
     val nativeLibraryDirectoryAvailable: Boolean,
-    val totalApkBytes: Long
+    val totalApkBytes: Long,
+    val installingPackageName: String?
 ) {
+    val googlePlayInstallerRecorded: Boolean
+        get() = installingPackageName == GOOGLE_PLAY_INSTALLER_PACKAGE_NAME
+
     fun formatSummary(): String = buildString {
         appendLine("Installed Minecraft source inspected")
         appendLine("Version: ${versionName ?: "unknown"} • code $versionCode")
         appendLine("APK set: ${artifacts.size} files • ${formatByteCount(totalApkBytes)}")
+        appendLine("Android recorded installer: ${installingPackageName ?: "unknown"}")
+        appendLine(
+            if (googlePlayInstallerRecorded) {
+                "Google Play installer metadata: detected (provenance only)"
+            } else {
+                "Google Play installer metadata: not confirmed"
+            }
+        )
+        appendLine("Installer metadata does not verify purchase or game entitlement.")
         appendLine("Additional APK storage used by Nexora: 0 bytes (no copy or download)")
         appendLine(
             if (nativeLibraryDirectoryAvailable) {
@@ -157,7 +173,8 @@ internal class BedrockInstalledSourceInspector(
             currentSignerSha256 = source.currentSignerSha256,
             artifacts = references,
             nativeLibraryDirectoryAvailable = nativeLibraryDirectoryAvailable,
-            totalApkBytes = totalBytes
+            totalApkBytes = totalBytes,
+            installingPackageName = source.installingPackageName
         )
     }
 
@@ -193,6 +210,7 @@ internal class AndroidInstalledBedrockSourceProvider(
         }
 
         val currentSigners = packageInfo.currentSignerFingerprints()
+        val installingPackageName = packageManager.getInstallingPackageName(packageName)
         if (currentSigners.isEmpty()) {
             throw IOException("Android did not expose Minecraft's current signing certificate metadata.")
         }
@@ -226,8 +244,22 @@ internal class AndroidInstalledBedrockSourceProvider(
             lastUpdateTime = packageInfo.lastUpdateTime,
             currentSignerSha256 = currentSigners,
             artifacts = artifacts,
-            nativeLibraryDirectory = nativeLibraryDirectory
+            nativeLibraryDirectory = nativeLibraryDirectory,
+            installingPackageName = installingPackageName
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun PackageManager.getInstallingPackageName(packageName: String): String? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                getInstallSourceInfo(packageName).installingPackageName
+            } else {
+                getInstallerPackageName(packageName)
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     @Suppress("DEPRECATION")

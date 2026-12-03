@@ -1,7 +1,7 @@
 # Android Bedrock In-Process Runtime
 
 **Status:** Milestone A GameActivity host prototype implemented and passed on the Android 35 x86_64 CI emulator on 2026-12-02 (native surface, input, pause/resume and shutdown). Physical ARM64 validation remains pending. Milestone B installed-source inspection is metadata-only and does not duplicate APK files; physical ARM64 runtime-path validation, entitlement policy and version-specific compatibility remain pending. Real Minecraft runtime hosting has not started.  
-**Reviewed:** 2026-12-02.  
+**Reviewed:** 2026-12-03.  
 **Decision:** Bedrock Play must run inside a Nexora-owned Activity with isolated per-instance data. The standalone official Minecraft app remains installed as the game source and for legitimate platform ownership/entitlement; Nexora must not launch its separate Activity as a fallback. Keep Play disabled until the in-process runtime passes its compatibility and real-device gates.
 
 ## 1. User outcome
@@ -58,6 +58,7 @@ Primary references:
 - [Android Context API](https://developer.android.com/reference/android/content/Context)
 - [Android AppComponentFactory API](https://developer.android.com/reference/android/app/AppComponentFactory)
 - [Android security risks of createPackageContext](https://developer.android.com/privacy-and-security/risks/create-package-context)
+- [Android PackageManager.getInstallSourceInfo](https://developer.android.com/reference/android/content/pm/PackageManager#getInstallSourceInfo(java.lang.String)) — installer provenance only, not proof of game ownership.
 
 ## 3. Runtime architecture
 
@@ -88,12 +89,18 @@ The exact on-disk layout is an implementation choice. The contract is that Andro
 The default path for a user who already has official Minecraft installed is **Use installed Minecraft**. Nexora must not copy the complete base/split APK set into its own storage or download another game package just to launch it.
 
 1. Confirm that `com.mojang.minecraftpe` is installed in the current Android profile.
-2. Resolve the current `PackageInfo` and `ApplicationInfo` through `PackageManager`: version, update time, current signer metadata, `sourceDir`, `splitPublicSourceDirs` (with the platform-provided split paths as a compatibility fallback), and `nativeLibraryDir`.
+2. Resolve the current `PackageInfo` and `ApplicationInfo` through `PackageManager`: version, update time, current signer metadata, `sourceDir`, `splitPublicSourceDirs` (with the platform-provided split paths as a compatibility fallback), and `nativeLibraryDir`. Record Android's installing-package metadata for diagnostics, but label it only as provenance.
 3. Validate that the base APK and every reported split APK exists, is readable, has a non-zero size, and matches the split-name list. Validate the ABI against the game build and device.
 4. Use the installed package context and Android-provided APK paths as the resource source. The runtime adapter should construct its resource view from the original base/split APKs rather than duplicate them.
 5. Prefer the installed `nativeLibraryDir` for required game libraries. If a specific required library is not available there, extract only that verified ABI-specific library into a versioned Nexora cache. Do not extract or copy the entire APK set.
 6. Resolve the package paths again before every launch. Android may replace the installation paths after a Play Store update; stale `/data/app/` paths must not be persisted as durable instance metadata.
 7. Keep source inspection separate from entitlement. Package name, installer metadata, certificate metadata and hashes do not prove purchase or license status, and Nexora must not bypass Minecraft's normal checks.
+
+### 4.1.1 Entitlement boundary from the reference audit
+
+A source audit of LeviLauncher Android on 2026-12-03 found that its `PlayStoreValidator.isLicenseVerified()` method equates the recorded installer with `com.android.vending`, while its facade's `MainActivity.checkLicense()` returns a constant and `buyGame()` is empty. This does not establish how every supported Minecraft build reaches its final entitlement decision, but it is not a license implementation Nexora can safely copy. See the pinned [PlayStoreValidator source](https://github.com/LiteLDev/LeviLauncher-Android/blob/9f69371cea4beb6124c66b1ca4abe12310291300/app/src/main/java/org/levimc/launcher/util/PlayStoreValidator.java) and [Minecraft Activity facade](https://github.com/LiteLDev/LeviLauncher-Android/blob/9f69371cea4beb6124c66b1ca4abe12310291300/minecraft/src/main/java/com/mojang/minecraftpe/MainActivity.java).
+
+Nexora may display `com.android.vending` as the installer recorded by Android, but must never expose that value as `licenseVerified`, purchase confirmation or a substitute for Minecraft's own checks. A hosted adapter is acceptable only after a licensed Google Play installation completes the normal ownership/authentication path without constant-success or no-op license methods. If that cannot be demonstrated, keep real Play disabled.
 
 A separate **Import another official APK version** workflow may be added later for users who explicitly choose a different version. That is a distinct, opt-in operation; show the complete estimated storage cost before staging it. It must not be a prerequisite for launching the already-installed game.
 

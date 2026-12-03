@@ -31,8 +31,23 @@ class BedrockInstalledSourceInspectorTest {
         assertEquals(source.artifacts.last().sourceFile.canonicalFile, inspected.artifacts[1].sourceFile)
         assertEquals(source.artifacts.sumOf { it.sourceFile.length() }, inspected.totalApkBytes)
         assertTrue(inspected.nativeLibraryDirectoryAvailable)
+        assertTrue(inspected.googlePlayInstallerRecorded)
+        assertTrue(inspected.formatSummary().contains("Google Play installer metadata: detected"))
+        assertTrue(inspected.formatSummary().contains("does not verify purchase or game entitlement"))
         assertTrue(inspected.formatSummary().contains("no copy or download"))
         assertTrue(inspected.formatSummary().contains("0 bytes"))
+    }
+
+    @Test
+    fun doesNotTreatNonPlayInstallerMetadataAsGooglePlayOrEntitlement() {
+        val source = createSource().copy(installingPackageName = "com.example.installer")
+        val inspected = BedrockInstalledSourceInspector(
+            InstalledBedrockSourceProvider { source }
+        ).inspect()
+
+        assertFalse(inspected.googlePlayInstallerRecorded)
+        assertTrue(inspected.formatSummary().contains("Google Play installer metadata: not confirmed"))
+        assertTrue(inspected.formatSummary().contains("does not verify purchase or game entitlement"))
     }
 
     @Test
@@ -103,7 +118,8 @@ class BedrockInstalledSourceInspectorTest {
                 BedrockSourceInputArtifact(splitName = null, sourceFile = base),
                 BedrockSourceInputArtifact(splitName = "config.arm64_v8a", sourceFile = split)
             ),
-            nativeLibraryDirectory = nativeLibraries
+            nativeLibraryDirectory = nativeLibraries,
+            installingPackageName = "com.android.vending"
         )
     }
 }
