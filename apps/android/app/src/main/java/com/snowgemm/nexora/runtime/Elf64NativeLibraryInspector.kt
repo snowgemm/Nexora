@@ -49,176 +49,200 @@ internal object Elf64NativeLibraryInspector {
         if (!file.isFile || !file.canRead()) {
             throw IOException("Native library is not a readable regular file.")
         }
+        return RandomAccessFile(file, "r").use { input ->
+            inspect(ElfReader(input, baseOffset = 0L, length = input.length()))
+        }
+    }
 
-        RandomAccessFile(file, "r").use { input ->
-            val fileLength = input.length()
-            if (fileLength < ELF_HEADER_SIZE) {
-                throw IOException("ELF file is shorter than its header.")
+    /** Inspects an uncompressed ZIP entry directly in its parent APK without extracting it. */
+    fun inspectStoredApkEntry(
+        apkFile: File,
+        dataOffsetBytes: Long,
+        entrySizeBytes: Long
+    ): Elf64NativeLibraryReport {
+        if (!apkFile.isFile || !apkFile.canRead()) {
+            throw IOException("APK is not a readable regular file.")
+        }
+        if (dataOffsetBytes < 0L || entrySizeBytes < ELF_HEADER_SIZE) {
+            throw IOException("Stored ELF entry has an invalid offset or is shorter than its header.")
+        }
+        return RandomAccessFile(apkFile, "r").use { input ->
+            val apkLength = input.length()
+            if (dataOffsetBytes > apkLength || entrySizeBytes > apkLength - dataOffsetBytes) {
+                throw IOException("Stored ELF entry is outside the APK file.")
             }
+            inspect(ElfReader(input, baseOffset = dataOffsetBytes, length = entrySizeBytes))
+        }
+    }
 
-            val identity = ByteArray(16)
-            input.seek(0L)
-            input.readFully(identity)
-            if (identity[0] != 0x7f.toByte() ||
-                identity[1] != 'E'.code.toByte() ||
-                identity[2] != 'L'.code.toByte() ||
-                identity[3] != 'F'.code.toByte()
+    private fun inspect(input: ElfReader): Elf64NativeLibraryReport {
+        val fileLength = input.length
+        if (fileLength < ELF_HEADER_SIZE) {
+            throw IOException("ELF file is shorter than its header.")
+        }
+
+        val identity = ByteArray(16)
+        input.seek(0L)
+        input.readFully(identity)
+        if (identity[0] != 0x7f.toByte() ||
+            identity[1] != 'E'.code.toByte() ||
+            identity[2] != 'L'.code.toByte() ||
+            identity[3] != 'F'.code.toByte()
+        ) {
+            throw IOException("Invalid ELF magic.")
+        }
+        if ((identity[4].toInt() and 0xff) != 2 ||
+            (identity[5].toInt() and 0xff) != 1 ||
+            (identity[6].toInt() and 0xff) != 1
+        ) {
+            throw IOException("ELF must be 64-bit, little-endian and version 1.")
+        }
+
+        input.seek(16L)
+        val type = input.readUnsignedShortLe()
+        val machine = input.readUnsignedShortLe()
+        val headerVersion = input.readUnsignedIntLe()
+        if (type != ET_DYN || machine != EM_AARCH64 || headerVersion != 1L) {
+            throw IOException("ELF is not an AArch64 shared object.")
+        }
+
+        input.seek(32L)
+        val programHeaderOffset = input.readUnsignedLongLe()
+        input.seek(52L)
+        val headerSize = input.readUnsignedShortLe()
+        val programHeaderEntrySize = input.readUnsignedShortLe()
+        val programHeaderCount = input.readUnsignedShortLe()
+        if (headerSize < ELF_HEADER_SIZE ||
+            programHeaderEntrySize < ELF_PROGRAM_HEADER_SIZE ||
+            programHeaderCount !in 1..MAX_PROGRAM_HEADERS
+        ) {
+            throw IOException("ELF program-header table has invalid dimensions.")
+        }
+
+        val tableSize = programHeaderEntrySize.toLong() * programHeaderCount.toLong()
+        requireRange(programHeaderOffset, tableSize, fileLength, "program-header table")
+
+        val loadSegments = ArrayList<ProgramHeader>()
+        val dynamicSegments = ArrayList<ProgramHeader>()
+        val relroSegments = ArrayList<ProgramHeader>()
+        repeat(programHeaderCount) { index ->
+            val entryOffset = programHeaderOffset + programHeaderEntrySize.toLong() * index
+            input.seek(entryOffset)
+            val segmentType = input.readUnsignedIntLe()
+            val segmentFlags = input.readUnsignedIntLe()
+            val fileOffset = input.readUnsignedLongLe()
+            val virtualAddress = input.readUnsignedLongLe()
+            input.readUnsignedLongLe()
+            val fileSize = input.readUnsignedLongLe()
+            val memorySize = input.readUnsignedLongLe()
+            val alignment = input.readUnsignedLongLe()
+
+            if (segmentType == PT_LOAD ||
+                segmentType == PT_DYNAMIC ||
+                segmentType == PT_GNU_RELRO
             ) {
-                throw IOException("Invalid ELF magic.")
-            }
-            if ((identity[4].toInt() and 0xff) != 2 ||
-                (identity[5].toInt() and 0xff) != 1 ||
-                (identity[6].toInt() and 0xff) != 1
-            ) {
-                throw IOException("ELF must be 64-bit, little-endian and version 1.")
-            }
-
-            input.seek(16L)
-            val type = input.readUnsignedShortLe()
-            val machine = input.readUnsignedShortLe()
-            val headerVersion = input.readUnsignedIntLe()
-            if (type != ET_DYN || machine != EM_AARCH64 || headerVersion != 1L) {
-                throw IOException("ELF is not an AArch64 shared object.")
-            }
-
-            input.seek(32L)
-            val programHeaderOffset = input.readUnsignedLongLe()
-            input.seek(52L)
-            val headerSize = input.readUnsignedShortLe()
-            val programHeaderEntrySize = input.readUnsignedShortLe()
-            val programHeaderCount = input.readUnsignedShortLe()
-            if (headerSize < ELF_HEADER_SIZE ||
-                programHeaderEntrySize < ELF_PROGRAM_HEADER_SIZE ||
-                programHeaderCount !in 1..MAX_PROGRAM_HEADERS
-            ) {
-                throw IOException("ELF program-header table has invalid dimensions.")
-            }
-
-            val tableSize = programHeaderEntrySize.toLong() * programHeaderCount.toLong()
-            requireRange(programHeaderOffset, tableSize, fileLength, "program-header table")
-
-            val loadSegments = ArrayList<ProgramHeader>()
-            val dynamicSegments = ArrayList<ProgramHeader>()
-            val relroSegments = ArrayList<ProgramHeader>()
-            repeat(programHeaderCount) { index ->
-                val entryOffset = programHeaderOffset + programHeaderEntrySize.toLong() * index
-                input.seek(entryOffset)
-                val segmentType = input.readUnsignedIntLe()
-                val segmentFlags = input.readUnsignedIntLe()
-                val fileOffset = input.readUnsignedLongLe()
-                val virtualAddress = input.readUnsignedLongLe()
-                input.readUnsignedLongLe()
-                val fileSize = input.readUnsignedLongLe()
-                val memorySize = input.readUnsignedLongLe()
-                val alignment = input.readUnsignedLongLe()
-
-                if (segmentType == PT_LOAD ||
-                    segmentType == PT_DYNAMIC ||
-                    segmentType == PT_GNU_RELRO
-                ) {
-                    requireRange(fileOffset, fileSize, fileLength, "ELF segment")
-                    if (memorySize < fileSize) {
-                        throw IOException("ELF segment memory size is smaller than its file size.")
+                requireRange(fileOffset, fileSize, fileLength, "ELF segment")
+                if (memorySize < fileSize) {
+                    throw IOException("ELF segment memory size is smaller than its file size.")
+                }
+                if (alignment > 1L) {
+                    if (!alignment.isPowerOfTwo()) {
+                        throw IOException("ELF segment alignment is not a power of two.")
                     }
-                    if (alignment > 1L) {
-                        if (!alignment.isPowerOfTwo()) {
-                            throw IOException("ELF segment alignment is not a power of two.")
-                        }
-                        if (fileOffset % alignment != virtualAddress % alignment) {
-                            throw IOException("ELF segment file and virtual addresses are not congruent.")
-                        }
+                    if (fileOffset % alignment != virtualAddress % alignment) {
+                        throw IOException("ELF segment file and virtual addresses are not congruent.")
                     }
                 }
-
-                val segment = ProgramHeader(
-                    type = segmentType,
-                    flags = segmentFlags,
-                    fileOffset = fileOffset,
-                    virtualAddress = virtualAddress,
-                    fileSize = fileSize,
-                    memorySize = memorySize,
-                    alignment = alignment
-                )
-                when (segmentType) {
-                    PT_LOAD -> loadSegments += segment
-                    PT_DYNAMIC -> dynamicSegments += segment
-                    PT_GNU_RELRO -> relroSegments += segment
-                }
             }
 
-            if (loadSegments.isEmpty() || dynamicSegments.size != 1) {
-                throw IOException("ELF must contain loadable segments and exactly one dynamic segment.")
-            }
-
-            val dynamic = dynamicSegments.single()
-            if (dynamic.fileSize == 0L || dynamic.fileSize % 16L != 0L) {
-                throw IOException("ELF dynamic table has an invalid size.")
-            }
-            val dynamicEntryCount = dynamic.fileSize / 16L
-            if (dynamicEntryCount > MAX_DYNAMIC_ENTRIES) {
-                throw IOException("ELF dynamic table exceeds the inspection limit.")
-            }
-
-            val neededOffsets = ArrayList<Long>()
-            var sonameOffset: Long? = null
-            var stringTableAddress: Long? = null
-            var stringTableSize: Long? = null
-            var dynamicTableTerminated = false
-
-            repeat(dynamicEntryCount.toInt()) { index ->
-                if (dynamicTableTerminated) return@repeat
-                input.seek(dynamic.fileOffset + index * 16L)
-                val tag = input.readLongLe()
-                val value = input.readUnsignedLongLe()
-                when (tag) {
-                    DT_NULL -> dynamicTableTerminated = true
-                    DT_NEEDED -> neededOffsets += value
-                    DT_STRTAB -> stringTableAddress = value
-                    DT_STRSZ -> stringTableSize = value
-                    DT_SONAME -> sonameOffset = value
-                }
-            }
-            if (!dynamicTableTerminated) {
-                throw IOException("ELF dynamic table has no DT_NULL terminator.")
-            }
-
-            val hasStringReferences = neededOffsets.isNotEmpty() || sonameOffset != null
-            if (!hasStringReferences) {
-                return createReport(
-                    soname = null,
-                    neededLibraries = emptyList(),
-                    loadSegments = loadSegments,
-                    relroSegments = relroSegments
-                )
-            }
-
-            val strtabAddress = stringTableAddress
-                ?: throw IOException("ELF dynamic table has no DT_STRTAB entry.")
-            val strtabSize = stringTableSize
-                ?: throw IOException("ELF dynamic table has no DT_STRSZ entry.")
-            if (strtabSize <= 0L || strtabSize > MAX_STRING_TABLE_BYTES) {
-                throw IOException("ELF string table size is outside the inspection limit.")
-            }
-
-            val stringTableFileOffset = mapVirtualAddressToFileOffset(
-                strtabAddress,
-                strtabSize,
-                loadSegments
+            val segment = ProgramHeader(
+                type = segmentType,
+                flags = segmentFlags,
+                fileOffset = fileOffset,
+                virtualAddress = virtualAddress,
+                fileSize = fileSize,
+                memorySize = memorySize,
+                alignment = alignment
             )
-            val neededLibraries = neededOffsets.map { offset ->
-                readDynamicString(input, stringTableFileOffset, strtabSize, offset)
-            }.distinct()
-            val soname = sonameOffset?.let { offset ->
-                readDynamicString(input, stringTableFileOffset, strtabSize, offset)
+            when (segmentType) {
+                PT_LOAD -> loadSegments += segment
+                PT_DYNAMIC -> dynamicSegments += segment
+                PT_GNU_RELRO -> relroSegments += segment
             }
+        }
 
+        if (loadSegments.isEmpty() || dynamicSegments.size != 1) {
+            throw IOException("ELF must contain loadable segments and exactly one dynamic segment.")
+        }
+
+        val dynamic = dynamicSegments.single()
+        if (dynamic.fileSize == 0L || dynamic.fileSize % 16L != 0L) {
+            throw IOException("ELF dynamic table has an invalid size.")
+        }
+        val dynamicEntryCount = dynamic.fileSize / 16L
+        if (dynamicEntryCount > MAX_DYNAMIC_ENTRIES) {
+            throw IOException("ELF dynamic table exceeds the inspection limit.")
+        }
+
+        val neededOffsets = ArrayList<Long>()
+        var sonameOffset: Long? = null
+        var stringTableAddress: Long? = null
+        var stringTableSize: Long? = null
+        var dynamicTableTerminated = false
+
+        repeat(dynamicEntryCount.toInt()) { index ->
+            if (dynamicTableTerminated) return@repeat
+            input.seek(dynamic.fileOffset + index * 16L)
+            val tag = input.readLongLe()
+            val value = input.readUnsignedLongLe()
+            when (tag) {
+                DT_NULL -> dynamicTableTerminated = true
+                DT_NEEDED -> neededOffsets += value
+                DT_STRTAB -> stringTableAddress = value
+                DT_STRSZ -> stringTableSize = value
+                DT_SONAME -> sonameOffset = value
+            }
+        }
+        if (!dynamicTableTerminated) {
+            throw IOException("ELF dynamic table has no DT_NULL terminator.")
+        }
+
+        val hasStringReferences = neededOffsets.isNotEmpty() || sonameOffset != null
+        if (!hasStringReferences) {
             return createReport(
-                soname = soname,
-                neededLibraries = neededLibraries,
+                soname = null,
+                neededLibraries = emptyList(),
                 loadSegments = loadSegments,
                 relroSegments = relroSegments
             )
         }
+
+        val strtabAddress = stringTableAddress
+            ?: throw IOException("ELF dynamic table has no DT_STRTAB entry.")
+        val strtabSize = stringTableSize
+            ?: throw IOException("ELF dynamic table has no DT_STRSZ entry.")
+        if (strtabSize <= 0L || strtabSize > MAX_STRING_TABLE_BYTES) {
+            throw IOException("ELF string table size is outside the inspection limit.")
+        }
+
+        val stringTableFileOffset = mapVirtualAddressToFileOffset(
+            strtabAddress,
+            strtabSize,
+            loadSegments
+        )
+        val neededLibraries = neededOffsets.map { offset ->
+            readDynamicString(input, stringTableFileOffset, strtabSize, offset)
+        }.distinct()
+        val soname = sonameOffset?.let { offset ->
+            readDynamicString(input, stringTableFileOffset, strtabSize, offset)
+        }
+
+        return createReport(
+            soname = soname,
+            neededLibraries = neededLibraries,
+            loadSegments = loadSegments,
+            relroSegments = relroSegments
+        )
     }
 
     private fun createReport(
@@ -281,7 +305,7 @@ internal object Elf64NativeLibraryInspector {
     }
 
     private fun readDynamicString(
-        input: RandomAccessFile,
+        input: ElfReader,
         tableOffset: Long,
         tableSize: Long,
         stringOffset: Long
@@ -326,28 +350,61 @@ internal object Elf64NativeLibraryInspector {
 
     private fun Long.isPowerOfTwo(): Boolean = this > 0L && (this and (this - 1L)) == 0L
 
-    private fun RandomAccessFile.readUnsignedShortLe(): Int {
-        val low = read()
-        val high = read()
-        if (low < 0 || high < 0) throw IOException("Unexpected end of ELF file.")
-        return low or (high shl 8)
-    }
+    private class ElfReader(
+        private val file: RandomAccessFile,
+        private val baseOffset: Long,
+        val length: Long
+    ) {
+        private var position = 0L
 
-    private fun RandomAccessFile.readUnsignedIntLe(): Long {
-        val low = readUnsignedShortLe().toLong()
-        val high = readUnsignedShortLe().toLong()
-        return low or (high shl 16)
-    }
+        fun seek(offset: Long) {
+            if (offset < 0L || offset > length || baseOffset > Long.MAX_VALUE - offset) {
+                throw IOException("ELF read offset is outside the inspected region.")
+            }
+            file.seek(baseOffset + offset)
+            position = offset
+        }
 
-    private fun RandomAccessFile.readLongLe(): Long {
-        val low = readUnsignedIntLe()
-        val high = readUnsignedIntLe()
-        return low or (high shl 32)
-    }
+        fun read(): Int {
+            if (position >= length) return -1
+            val value = file.read()
+            if (value >= 0) position += 1L
+            return value
+        }
 
-    private fun RandomAccessFile.readUnsignedLongLe(): Long {
-        val value = readLongLe()
-        if (value < 0L) throw IOException("ELF unsigned value exceeds the supported file range.")
-        return value
+        fun readFully(bytes: ByteArray) {
+            if (bytes.size.toLong() > length - position) {
+                throw IOException("ELF data ended outside the inspected region.")
+            }
+            file.readFully(bytes)
+            position += bytes.size.toLong()
+        }
+
+        fun readUnsignedShortLe(): Int {
+            val low = read()
+            val high = read()
+            if (low < 0 || high < 0) throw IOException("Unexpected end of ELF region.")
+            return low or (high shl 8)
+        }
+
+        fun readUnsignedIntLe(): Long {
+            val low = readUnsignedShortLe().toLong()
+            val high = readUnsignedShortLe().toLong()
+            return low or (high shl 16)
+        }
+
+        fun readLongLe(): Long {
+            val low = readUnsignedIntLe()
+            val high = readUnsignedIntLe()
+            return low or (high shl 32)
+        }
+
+        fun readUnsignedLongLe(): Long {
+            val value = readLongLe()
+            if (value < 0L) {
+                throw IOException("ELF unsigned value exceeds the supported file range.")
+            }
+            return value
+        }
     }
 }

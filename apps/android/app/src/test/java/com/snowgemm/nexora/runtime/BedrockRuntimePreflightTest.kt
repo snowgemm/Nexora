@@ -416,7 +416,71 @@ class BedrockRuntimePreflightTest {
         assertEquals(2, result.nativeLibraryInventory.inspectedLibraryCount)
         assertEquals(1, result.nativeLibraryInventory.apkOnlyLibraryCount)
         assertEquals(before, after)
-        assertTrue(result.formatSummary().contains("APK-only libraries not extracted for inspection: 1"))
+        assertTrue(result.formatSummary().contains("APK-only libraries not extracted: 1"))
+    }
+
+    @Test
+    fun inspectsStoredApkOnlyElfMetadataWithoutExtractingTheLibrary() {
+        val apk = createStoredApk(
+            name = "apk-only-core.apk",
+            alignTo16Kb = true,
+            entryName = "lib/arm64-v8a/libminecraftpe.so",
+            payload = createArm64SharedObject()
+        )
+        val nativeDirectory = temporaryFolder.newFolder("apk-only-native-dir")
+        val before = temporaryFolder.root.walkTopDown()
+            .filter(File::isFile)
+            .map { it.relativeTo(temporaryFolder.root).path }
+            .toSet()
+
+        val result = evaluate(createInspection(
+            version = "1.21.80",
+            apks = listOf(apk),
+            nativeLibraryDirectory = nativeDirectory
+        ))
+        val after = temporaryFolder.root.walkTopDown()
+            .filter(File::isFile)
+            .map { it.relativeTo(temporaryFolder.root).path }
+            .toSet()
+        val entry = result.nativeLibraryInventory.apkLibraries.single()
+        val metadata = requireNotNull(entry.elfMetadata)
+
+        assertEquals("libminecraftpe.so", entry.name)
+        assertEquals(listOf("liblog.so", "libandroid.so"), metadata.neededLibraries)
+        assertEquals("libminecraftpe.so", metadata.soname)
+        assertTrue(metadata.is16KbLoadSegmentAligned)
+        assertTrue(metadata.is16KbRelroCompliant)
+        assertEquals(metadata, result.nativeLibraryMetadata)
+        assertEquals(1, result.nativeLibraryInventory.apkInspectedLibraryCount)
+        assertEquals(0, result.nativeLibraryInventory.inspectedLibraryCount)
+        assertEquals(1, result.nativeLibraryInventory.apkOnlyLibraryCount)
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun rejectsElfProgramHeaderOffsetsOutsideStoredApkEntryBounds() {
+        val malformedElf = createArm64SharedObject().apply {
+            ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN)
+                .putLong(32, (size + 0x100L))
+        }
+        val apk = createStoredApk(
+            name = "apk-only-invalid-core.apk",
+            alignTo16Kb = false,
+            entryName = "lib/arm64-v8a/libminecraftpe.so",
+            payload = malformedElf
+        )
+        val nativeDirectory = temporaryFolder.newFolder("invalid-apk-only-native-dir")
+
+        val result = evaluate(createInspection(
+            version = "1.21.80",
+            apks = listOf(apk),
+            nativeLibraryDirectory = nativeDirectory
+        ))
+        val entry = result.nativeLibraryInventory.apkLibraries.single()
+
+        assertEquals(null, entry.elfMetadata)
+        assertTrue(entry.elfInspectionFailure?.contains("program-header table") == true)
+        assertTrue(result.blockers.any { it.code == "CORE_LIBRARY_ELF_METADATA_INVALID" })
     }
 
     @Test
@@ -460,13 +524,18 @@ class BedrockRuntimePreflightTest {
         assertEquals(8, entry.compressionMethod)
         assertTrue(entry.dataOffsetBytes != null)
         assertEquals(null, entry.is16KbDataAligned)
+        assertEquals(null, entry.elfMetadata)
+        assertEquals(null, entry.elfInspectionFailure)
     }
 
-    private fun createStoredApk(name: String, alignTo16Kb: Boolean): File {
+    private fun createStoredApk(
+        name: String,
+        alignTo16Kb: Boolean,
+        entryName: String = "lib/arm64-v8a/libstored.so",
+        payload: ByteArray = arm64ElfHeader()
+    ): File {
         val file = File(temporaryFolder.root, name)
-        val entryName = "lib/arm64-v8a/libstored.so"
         val entryNameBytes = entryName.toByteArray(Charsets.UTF_8)
-        val payload = arm64ElfHeader()
         val extraLength = if (alignTo16Kb) {
             (16_384 - ((30 + entryNameBytes.size) % 16_384)) % 16_384
         } else {

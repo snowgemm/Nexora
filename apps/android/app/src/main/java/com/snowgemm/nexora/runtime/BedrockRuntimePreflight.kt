@@ -157,11 +157,20 @@ internal object BedrockRuntimePreflight {
             runCatching { Elf64NativeLibraryInspector.inspect(library) }
         }
         val nativeLibraryInventory = BedrockNativeLibraryInventoryScanner.inspect(inspection)
-        nativeLibraryAudit?.exceptionOrNull()?.let { failure ->
+        val apkCoreAudit = nativeLibraryInventory.apkLibraries.firstOrNull {
+            it.name == CORE_LIBRARY
+        }
+        val resolvedCoreMetadata = nativeLibraryAudit?.getOrNull() ?: apkCoreAudit?.elfMetadata
+        val resolvedCoreAuditFailure = if (resolvedCoreMetadata == null) {
+            nativeLibraryAudit?.exceptionOrNull()?.message ?: apkCoreAudit?.elfInspectionFailure
+        } else {
+            null
+        }
+        if (resolvedCoreAuditFailure != null) {
             blockers += BedrockRuntimePreflightBlocker(
                 "CORE_LIBRARY_ELF_METADATA_INVALID",
                 "The installed " + CORE_LIBRARY + " has invalid or incomplete ELF program/dynamic metadata: " +
-                    (failure.message ?: "metadata inspection failed") + "."
+                    resolvedCoreAuditFailure + "."
             )
         }
 
@@ -169,8 +178,8 @@ internal object BedrockRuntimePreflight {
             candidateForHostedRuntimeCompatibilityTest = blockers.isEmpty(),
             gameVersion = inspection.versionName,
             coreLibraryLocation = coreLibrary.location,
-            nativeLibraryMetadata = nativeLibraryAudit?.getOrNull(),
-            nativeLibraryAuditFailure = nativeLibraryAudit?.exceptionOrNull()?.message,
+            nativeLibraryMetadata = resolvedCoreMetadata,
+            nativeLibraryAuditFailure = resolvedCoreAuditFailure,
             nativeLibraryInventory = nativeLibraryInventory,
             devicePageSizeBytes = device.pageSizeBytes?.takeIf { it > 0L },
             blockers = blockers

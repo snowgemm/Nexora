@@ -12,7 +12,9 @@ internal data class BedrockApkNativeLibraryEntry(
     val compressionMethod: Int?,
     val dataOffsetBytes: Long?,
     val is16KbDataAligned: Boolean?,
-    val zipAlignmentFailure: String?
+    val zipAlignmentFailure: String?,
+    val elfMetadata: Elf64NativeLibraryReport?,
+    val elfInspectionFailure: String?
 )
 
 internal data class BedrockNativeLibraryFileAudit(
@@ -42,6 +44,12 @@ internal data class BedrockNativeLibraryInventory(
     val inspectedLibraryCount: Int
         get() = nativeDirectoryLibraries.count { it.metadata != null }
 
+    val apkInspectedLibraryCount: Int
+        get() = apkLibraries.count { it.elfMetadata != null }
+
+    val apkElfInspectionFailureCount: Int
+        get() = apkLibraries.count { it.elfInspectionFailure != null }
+
     val failedLibraryCount: Int
         get() = nativeDirectoryLibraries.count { it.failure != null }
 
@@ -49,8 +57,15 @@ internal data class BedrockNativeLibraryInventory(
         appendLine("ARM64 library entries in base/split APKs: " + apkLibraries.size)
         appendLine("Unique ARM64 library names in APKs: " + apkLibraryNames.size)
         appendLine("Native-library files exposed by Android: " + nativeDirectoryLibraries.size)
-        appendLine("ELF metadata inspected: " + inspectedLibraryCount)
-        appendLine("APK-only libraries not extracted for inspection: " + apkOnlyLibraryCount)
+        appendLine("ELF metadata inspected from nativeLibraryDir: " + inspectedLibraryCount)
+        appendLine("ELF metadata inspected directly in stored APK entries: " + apkInspectedLibraryCount)
+        appendLine("APK-only libraries not extracted: " + apkOnlyLibraryCount)
+        if (apkElfInspectionFailureCount > 0) {
+            appendLine("Stored APK ELF inspection failures: " + apkElfInspectionFailureCount)
+            apkLibraries.filter { it.elfInspectionFailure != null }.take(5).forEach {
+                appendLine("• " + it.name + " (" + it.sourceApk + "): " + it.elfInspectionFailure)
+            }
+        }
         val storedEntries = apkLibraries.filter { it.compressionMethod == 0 }
         val alignedStoredEntries = storedEntries.count { it.is16KbDataAligned == true }
         val unalignedStoredEntries = storedEntries.count { it.is16KbDataAligned == false }
@@ -121,8 +136,8 @@ internal data class BedrockNativeLibraryInventory(
 
 /**
  * Inventories ARM64 shared libraries without extracting ZIP entries or copying APKs.
- * Detailed ELF metadata is read only from regular files Android already exposes
- * through ApplicationInfo.nativeLibraryDir.
+ * Detailed ELF metadata is read from nativeLibraryDir files and bounded STORED
+ * APK entry regions; APK payloads are never extracted.
  */
 internal object BedrockNativeLibraryInventoryScanner {
     private const val ARM64_APK_PREFIX = "lib/arm64-v8a/"
@@ -181,6 +196,20 @@ internal object BedrockNativeLibraryInventoryScanner {
                             } else {
                                 null
                             }
+                        val elfAudit = if (
+                            entry.method == 0 &&
+                            zipLayout?.dataOffsetBytes != null
+                        ) {
+                            runCatching {
+                                Elf64NativeLibraryInspector.inspectStoredApkEntry(
+                                    artifact.sourceFile,
+                                    zipLayout.dataOffsetBytes,
+                                    entry.size
+                                )
+                            }
+                        } else {
+                            null
+                        }
                         apkLibraries[key] = BedrockApkNativeLibraryEntry(
                             name = libraryName,
                             sourceApk = artifact.sourceFile.name,
@@ -188,7 +217,9 @@ internal object BedrockNativeLibraryInventoryScanner {
                             compressionMethod = entry.method.takeIf { it >= 0 },
                             dataOffsetBytes = zipLayout?.dataOffsetBytes,
                             is16KbDataAligned = zipLayout?.is16KbDataAligned,
-                            zipAlignmentFailure = alignmentFailure
+                            zipAlignmentFailure = alignmentFailure,
+                            elfMetadata = elfAudit?.getOrNull(),
+                            elfInspectionFailure = elfAudit?.exceptionOrNull()?.message
                         )
                     }
                 }
