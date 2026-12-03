@@ -351,6 +351,74 @@ class BedrockRuntimePreflightTest {
         return bytes
     }
 
+    @Test
+    fun reportsKernelPageSizeWithoutTreatingFourKilobytesAsACompatibilityBlocker() {
+        val apk = createApk("base.apk", arm64ElfHeader())
+        val result = BedrockRuntimePreflight.evaluate(
+            createInspection("1.21.80", listOf(apk)),
+            BedrockRuntimeDeviceProfile(35, listOf("arm64-v8a"), pageSizeBytes = 4096L)
+        )
+
+        assertTrue(result.candidateForHostedRuntimeCompatibilityTest)
+        assertEquals(4096L, result.devicePageSizeBytes)
+        assertTrue(result.formatSummary().contains("Kernel page size: 4 KiB (4096 bytes)"))
+    }
+
+    @Test
+    fun reportsSixteenKilobyteKernelPageSize() {
+        val apk = createApk("base.apk", arm64ElfHeader())
+        val result = BedrockRuntimePreflight.evaluate(
+            createInspection("1.21.80", listOf(apk)),
+            BedrockRuntimeDeviceProfile(35, listOf("arm64-v8a"), pageSizeBytes = 16384L)
+        )
+
+        assertEquals(16384L, result.devicePageSizeBytes)
+        assertTrue(result.formatSummary().contains("Kernel page size: 16 KiB (16384 bytes)"))
+    }
+
+    @Test
+    fun inventoriesApkLibrariesAndNativeDirectoryLibrariesWithoutExtractingAnything() {
+        val baseApk = createApk(
+            "base.apk",
+            coreLibraryHeader = arm64ElfHeader(),
+            extraNativeLibraries = mapOf("libhelper.so" to arm64ElfHeader())
+        )
+        val splitApk = createApk(
+            "split.apk",
+            extraNativeLibraries = mapOf("libtransport.so" to arm64ElfHeader())
+        )
+        val nativeDirectory = temporaryFolder.newFolder("native-inventory")
+        File(nativeDirectory, "libminecraftpe.so").writeBytes(createArm64SharedObject())
+        File(nativeDirectory, "libhelper.so").writeBytes(createArm64SharedObject())
+        val inspection = createInspection("1.21.80", listOf(baseApk, splitApk), nativeDirectory)
+        val before = temporaryFolder.root.walkTopDown()
+            .filter(File::isFile)
+            .map { it.relativeTo(temporaryFolder.root).path }
+            .toSet()
+
+        val result = evaluate(inspection)
+        val after = temporaryFolder.root.walkTopDown()
+            .filter(File::isFile)
+            .map { it.relativeTo(temporaryFolder.root).path }
+            .toSet()
+
+        assertEquals(setOf("libminecraftpe.so", "libhelper.so", "libtransport.so"),
+            result.nativeLibraryInventory.apkLibraryNames.toSet())
+        assertEquals(
+            20L,
+            result.nativeLibraryInventory.apkLibraries
+                .first { it.name == "libtransport.so" }.sizeBytes
+        )
+        assertEquals(
+            "split.apk",
+            result.nativeLibraryInventory.apkLibraries.first { it.name == "libtransport.so" }.sourceApk
+        )
+        assertEquals(2, result.nativeLibraryInventory.inspectedLibraryCount)
+        assertEquals(1, result.nativeLibraryInventory.apkOnlyLibraryCount)
+        assertEquals(before, after)
+        assertTrue(result.formatSummary().contains("APK-only libraries not extracted for inspection: 1"))
+    }
+
     private fun evaluate(
         inspection: BedrockSourceInspection,
         sdkInt: Int = 35,
@@ -383,7 +451,11 @@ class BedrockRuntimePreflightTest {
         nativeLibraryDirectory = nativeLibraryDirectory
     )
 
-    private fun createApk(name: String, coreLibraryHeader: ByteArray? = null): File {
+    private fun createApk(
+        name: String,
+        coreLibraryHeader: ByteArray? = null,
+        extraNativeLibraries: Map<String, ByteArray> = emptyMap()
+    ): File {
         val file = File(temporaryFolder.root, name)
         ZipOutputStream(FileOutputStream(file)).use { zip ->
             zip.putNextEntry(ZipEntry("assets/preflight-marker.txt"))
@@ -392,6 +464,11 @@ class BedrockRuntimePreflightTest {
             if (coreLibraryHeader != null) {
                 zip.putNextEntry(ZipEntry("lib/arm64-v8a/libminecraftpe.so"))
                 zip.write(coreLibraryHeader)
+                zip.closeEntry()
+            }
+            extraNativeLibraries.forEach { (name, bytes) ->
+                zip.putNextEntry(ZipEntry("lib/arm64-v8a/$name"))
+                zip.write(bytes)
                 zip.closeEntry()
             }
         }

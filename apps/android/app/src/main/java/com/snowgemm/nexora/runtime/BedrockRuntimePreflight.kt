@@ -9,7 +9,8 @@ import java.util.zip.ZipFile
 
 internal data class BedrockRuntimeDeviceProfile(
     val sdkInt: Int,
-    val supportedAbis: List<String>
+    val supportedAbis: List<String>,
+    val pageSizeBytes: Long? = null
 )
 
 internal data class BedrockRuntimePreflightBlocker(
@@ -23,6 +24,8 @@ internal data class BedrockRuntimePreflightResult(
     val coreLibraryLocation: String?,
     val nativeLibraryMetadata: Elf64NativeLibraryReport?,
     val nativeLibraryAuditFailure: String?,
+    val nativeLibraryInventory: BedrockNativeLibraryInventory,
+    val devicePageSizeBytes: Long?,
     val blockers: List<BedrockRuntimePreflightBlocker>
 ) {
     fun formatSummary(): String = buildString {
@@ -34,6 +37,12 @@ internal data class BedrockRuntimePreflightResult(
             }
         )
         appendLine("Minecraft version: " + (gameVersion ?: "unknown"))
+        appendLine("Kernel page size: " + when (devicePageSizeBytes) {
+            null -> "unknown"
+            16_384L -> "16 KiB (16384 bytes)"
+            4_096L -> "4 KiB (4096 bytes)"
+            else -> devicePageSizeBytes.toString() + " bytes"
+        })
         appendLine("ARM64 game core: " + (coreLibraryLocation ?: "not verified"))
         when {
             nativeLibraryMetadata != null -> {
@@ -70,6 +79,7 @@ internal data class BedrockRuntimePreflightResult(
             else ->
                 appendLine("ELF dependency/alignment audit: unavailable for APK-only library entries; no extraction was performed.")
         }
+        appendLine(nativeLibraryInventory.formatSummary(nativeLibraryMetadata))
         blockers.forEach { appendLine("• " + it.message) }
         appendLine("This preflight does not verify package identity, purchase or game entitlement.")
         append("Not launch-ready: ELF inventory is not dependency-resolution proof; the version-specific runtime adapter and real-device validation are still missing. Play remains disabled.")
@@ -146,6 +156,7 @@ internal object BedrockRuntimePreflight {
         val nativeLibraryAudit = coreLibrary.nativeLibraryFile?.let { library ->
             runCatching { Elf64NativeLibraryInspector.inspect(library) }
         }
+        val nativeLibraryInventory = BedrockNativeLibraryInventoryScanner.inspect(inspection)
         nativeLibraryAudit?.exceptionOrNull()?.let { failure ->
             blockers += BedrockRuntimePreflightBlocker(
                 "CORE_LIBRARY_ELF_METADATA_INVALID",
@@ -160,6 +171,8 @@ internal object BedrockRuntimePreflight {
             coreLibraryLocation = coreLibrary.location,
             nativeLibraryMetadata = nativeLibraryAudit?.getOrNull(),
             nativeLibraryAuditFailure = nativeLibraryAudit?.exceptionOrNull()?.message,
+            nativeLibraryInventory = nativeLibraryInventory,
+            devicePageSizeBytes = device.pageSizeBytes?.takeIf { it > 0L },
             blockers = blockers
         )
     }

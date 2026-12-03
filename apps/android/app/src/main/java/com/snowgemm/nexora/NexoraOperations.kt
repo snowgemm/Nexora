@@ -9,6 +9,8 @@ import android.os.CancellationSignal
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.system.Os
+import android.system.OsConstants
 import com.snowgemm.nexora.core.NexoraNative
 import com.snowgemm.nexora.packages.ApkPackageInspector
 import com.snowgemm.nexora.packages.ApkPackageInstaller
@@ -164,7 +166,10 @@ internal class NexoraOperations(context: Context) {
             inspection = inspection,
             device = BedrockRuntimeDeviceProfile(
                 sdkInt = Build.VERSION.SDK_INT,
-                supportedAbis = Build.SUPPORTED_ABIS.toList()
+                supportedAbis = Build.SUPPORTED_ABIS.toList(),
+                pageSizeBytes = runCatching {
+                    Os.sysconf(OsConstants._SC_PAGESIZE).takeIf { it > 0L }
+                }.getOrNull()
             )
         )
         cancellationSignal.throwIfCanceled()
