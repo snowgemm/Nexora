@@ -285,7 +285,11 @@ class BedrockRuntimeActivityTest {
             ): AssetFileDescriptor? {
                 if (path != "assets/$assetName") return null
                 callbackInvocations.incrementAndGet()
-                return null
+                val descriptor = ParcelFileDescriptor.open(
+                    providerAsset,
+                    ParcelFileDescriptor.MODE_READ_ONLY
+                )
+                return AssetFileDescriptor(descriptor, 0, providerAsset.length())
             }
         }
         val provider = ResourcesProvider.empty(assetsProvider)
@@ -297,6 +301,10 @@ class BedrockRuntimeActivityTest {
             }
             val actual = resourcesContext.assets.open(assetName).bufferedReader().use { it.readText() }
             assertEquals(expected, actual)
+            assertTrue(
+                "The AssetsProvider callback must supply the requested asset.",
+                callbackInvocations.get() > 0
+            )
         } finally {
             instrumentation.runOnMainSync {
                 resourcesContext.resources.removeLoaders(loader)
