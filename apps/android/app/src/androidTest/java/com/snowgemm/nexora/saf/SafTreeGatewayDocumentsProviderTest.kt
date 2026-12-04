@@ -3,15 +3,17 @@ package com.snowgemm.nexora.saf
 import android.content.Context
 import android.content.Intent
 import android.os.OperationCanceledException
+import android.provider.DocumentsContract
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import androidx.test.ext.junit.runners.AndroidJUnit4
 
 @RunWith(AndroidJUnit4::class)
 class SafTreeGatewayDocumentsProviderTest {
@@ -28,18 +30,11 @@ class SafTreeGatewayDocumentsProviderTest {
 
     @Test
     fun importsNestedDocumentsAndPreservesEmptyDirectories() {
-        val root = FixtureDocumentsProvider.reset(providerContext)
-        File(root, "minecraftWorlds/World One/db").apply { mkdirs() }
-        File(root, "minecraftWorlds/World One/empty-folder").mkdirs()
-        File(root, "minecraftWorlds/World One/level.dat").writeText("level-data")
-        File(root, "minecraftWorlds/World One/db/000001.ldb").writeBytes(byteArrayOf(1, 2, 3, 4))
-
         withTreeGrant(Intent.FLAG_GRANT_READ_URI_PERMISSION) { grant ->
             val gateway = SafTreeGateway(context, grant)
             val rootChildren = gateway.listChildren()
-            assertEquals(listOf("minecraftWorlds"), rootChildren.map { it.displayName })
-
-            val worlds = gateway.listChildren(rootChildren.single().uri)
+            val worldsFolder = rootChildren.single { it.displayName == "minecraftWorlds" }
+            val worlds = gateway.listChildren(worldsFolder.uri)
             assertEquals(listOf("World One"), worlds.map { it.displayName })
 
             val progress = mutableListOf<SafTransferProgress>()
@@ -49,18 +44,16 @@ class SafTreeGatewayDocumentsProviderTest {
             ).use { snapshot ->
                 assertEquals(2, snapshot.report.fileCount)
                 assertEquals(14L, snapshot.report.totalBytes)
-                assertEquals("level-data", File(
-                    snapshot.directory,
-                    "minecraftWorlds/World One/level.dat"
-                ).readText())
-                assertTrue(File(
-                    snapshot.directory,
-                    "minecraftWorlds/World One/db/000001.ldb"
-                ).isFile)
-                assertTrue(File(
-                    snapshot.directory,
-                    "minecraftWorlds/World One/empty-folder"
-                ).isDirectory)
+                assertEquals(
+                    "level-data",
+                    File(snapshot.directory, "minecraftWorlds/World One/level.dat").readText()
+                )
+                assertTrue(
+                    File(snapshot.directory, "minecraftWorlds/World One/db/000001.ldb").isFile
+                )
+                assertTrue(
+                    File(snapshot.directory, "minecraftWorlds/World One/empty-folder").isDirectory
+                )
                 assertTrue(progress.isNotEmpty())
                 assertTrue(progress.last().totalBytesCopied >= snapshot.report.totalBytes)
             }
@@ -69,34 +62,45 @@ class SafTreeGatewayDocumentsProviderTest {
 
     @Test
     fun exportsWorkspaceIntoNewProviderDirectoryAndReadsItBack() {
-        val root = FixtureDocumentsProvider.reset(providerContext)
         withTreeGrant(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         ) { grant ->
-            val workspace = File(context.cacheDir, "nexora-saf/provider-export-fixture")
-            workspace.deleteRecursively()
+            val workspace = newWorkspace("provider-export-fixture")
+            val destinationName = "Nexora Backup-${UUID.randomUUID()}"
             File(workspace, "world/db").apply { mkdirs() }
             File(workspace, "world/empty").mkdirs()
             File(workspace, "world/level.dat").writeText("exported-level")
             File(workspace, "world/db/000001.ldb").writeBytes(byteArrayOf(9, 8, 7))
             try {
-                val report = SafTreeGateway(context, grant).exportWorkspaceToNewChild(
+                val gateway = SafTreeGateway(context, grant)
+                val report = gateway.exportWorkspaceToNewChild(
                     sourceDirectory = workspace,
-                    displayName = "Nexora Backup",
+                    displayName = destinationName,
                     limits = SafImportLimits(minFreeSpaceBytes = 0)
                 )
-                assertEquals("Nexora Backup", report.displayName)
+                assertEquals(destinationName, report.displayName)
                 assertEquals(2, report.fileCount)
                 assertEquals(17L, report.totalBytesWritten)
                 assertEquals(
-                    "exported-level",
-                    File(root, "Nexora Backup/world/level.dat").readText()
+                    destinationName,
+                    DocumentsContract.getDocumentId(report.documentUri).substringAfterLast('/')
                 )
-                assertTrue(File(root, "Nexora Backup/world/empty").isDirectory)
-                assertEquals(
-                    "Nexora Backup",
-                    android.provider.DocumentsContract.getDocumentId(report.documentUri)
-                )
+
+                val backup = gateway.listChildren().single { it.displayName == destinationName }
+                val world = gateway.listChildren(backup.uri).single { it.displayName == "world" }
+                val children = gateway.listChildren(world.uri)
+                assertTrue(children.any { it.isDirectory && it.displayName == "empty" })
+                val level = children.single { it.displayName == "level.dat" }
+                val content = context.contentResolver.openInputStream(level.uri)
+                    ?.bufferedReader()
+                    ?.use { it.readText() }
+                assertEquals("exported-level", content)
+
+                val db = gateway.listChildren(children.single { it.displayName == "db" }.uri)
+                    .single { it.displayName == "000001.ldb" }
+                val dbBytes = context.contentResolver.openInputStream(db.uri)
+                    ?.use { it.readBytes() }
+                assertTrue(dbBytes.contentEquals(byteArrayOf(9, 8, 7)))
             } finally {
                 workspace.deleteRecursively()
             }
@@ -105,20 +109,19 @@ class SafTreeGatewayDocumentsProviderTest {
 
     @Test
     fun removesEveryCreatedDocumentAfterProviderWriteFailure() {
-        val root = FixtureDocumentsProvider.reset(providerContext)
         withTreeGrant(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         ) { grant ->
-            val workspace = File(context.cacheDir, "nexora-saf/provider-failure-fixture")
-            workspace.deleteRecursively()
+            val workspace = newWorkspace("provider-failure-fixture")
+            val destinationName = "Nexora Failed-${UUID.randomUUID()}"
             File(workspace, "world").mkdirs()
             File(workspace, "world/level.dat").writeText("partial-write")
-            FixtureDocumentsProvider.injectWriteFailure("Nexora Failed/world/level.dat")
             try {
+                val gateway = SafTreeGateway(context, grant)
                 val failure = runCatching {
-                    SafTreeGateway(context, grant).exportWorkspaceToNewChild(
+                    gateway.exportWorkspaceToNewChild(
                         sourceDirectory = workspace,
-                        displayName = "Nexora Failed",
+                        displayName = destinationName,
                         limits = SafImportLimits(minFreeSpaceBytes = 0)
                     )
                 }.exceptionOrNull()
@@ -126,9 +129,8 @@ class SafTreeGatewayDocumentsProviderTest {
                 assertTrue("Expected a structured partial-export failure, got " + failure, partial != null)
                 assertTrue(partial!!.cleanupComplete)
                 assertEquals(0, partial.remainingDocuments)
-                assertFalse(File(root, "Nexora Failed").exists())
+                assertFalse(gateway.listChildren().any { it.displayName == destinationName })
             } finally {
-                FixtureDocumentsProvider.injectWriteFailure(null)
                 workspace.deleteRecursively()
             }
         }
@@ -136,7 +138,6 @@ class SafTreeGatewayDocumentsProviderTest {
 
     @Test
     fun rejectsARevokedPersistedTreeGrantBeforeQueryingProvider() {
-        FixtureDocumentsProvider.reset(providerContext)
         val uri = FixtureDocumentsProvider.grantTree(
             providerContext,
             context,
@@ -160,9 +161,9 @@ class SafTreeGatewayDocumentsProviderTest {
 
     @Test
     fun observesCancellationBeforeStartingTreeImport() {
-        val root = FixtureDocumentsProvider.reset(providerContext)
-        File(root, "world").mkdirs()
         withTreeGrant(Intent.FLAG_GRANT_READ_URI_PERMISSION) { grant ->
+            val workspaceBase = File(context.cacheDir, "nexora-saf")
+            val before = workspaceBase.listFiles().orEmpty().map { it.name }.toSet()
             val signal = android.os.CancellationSignal().apply { cancel() }
             val failure = runCatching {
                 SafTreeGateway(context, grant).importTreeToWorkspace(
@@ -171,14 +172,16 @@ class SafTreeGatewayDocumentsProviderTest {
                 )
             }.exceptionOrNull()
             assertTrue(failure is OperationCanceledException)
-            val workspaceBase = File(context.cacheDir, "nexora-saf")
-            assertFalse(
-                workspaceBase.listFiles().orEmpty().any {
-                    it.name.startsWith("tree-")
-                }
-            )
+            val after = workspaceBase.listFiles().orEmpty().map { it.name }.toSet()
+            assertEquals(before, after)
         }
     }
+
+    private fun newWorkspace(name: String): File =
+        File(context.cacheDir, "nexora-saf/$name").apply {
+            deleteRecursively()
+            if (!mkdirs()) throw IOException("Could not create SAF test workspace")
+        }
 
     private inline fun withTreeGrant(
         modeFlags: Int,
@@ -191,11 +194,13 @@ class SafTreeGatewayDocumentsProviderTest {
             isTree = true
         )
         try {
-            assertTrue(grant.hasPersistedAccess(
-                context.contentResolver,
-                requireRead = (modeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0,
-                requireWrite = (modeFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
-            ))
+            assertTrue(
+                grant.hasPersistedAccess(
+                    context.contentResolver,
+                    requireRead = (modeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0,
+                    requireWrite = (modeFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+                )
+            )
             block(grant)
         } finally {
             grant.release(context.contentResolver)

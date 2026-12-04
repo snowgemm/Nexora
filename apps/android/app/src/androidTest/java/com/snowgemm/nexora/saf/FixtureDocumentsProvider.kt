@@ -5,39 +5,63 @@ import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
-import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
-import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.LinkedHashMap
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
- * Deterministic local DocumentsProvider used only by connected instrumentation tests.
- * Its manifest entry lives in src/androidTest and is never packaged in release APKs.
+ * In-memory DocumentsProvider used only by connected instrumentation tests.
+ * It deliberately does not depend on app-private or shared-storage directories.
  */
 class FixtureDocumentsProvider : DocumentsProvider() {
+    private data class Node(
+        val id: String,
+        val parentId: String?,
+        val name: String,
+        val mimeType: String,
+        var content: ByteArray = byteArrayOf()
+    ) {
+        val isDirectory: Boolean
+            get() = mimeType == DocumentsContract.Document.MIME_TYPE_DIR
+    }
+
+    private val lock = Any()
+    private val nodes = LinkedHashMap<String, Node>()
+    private val pendingWrites = ConcurrentHashMap<String, CountDownLatch>()
+    private val writeFailures = ConcurrentHashMap<String, Throwable>()
+
     override fun onCreate(): Boolean = true
 
     override fun queryRoots(projection: Array<out String>?): Cursor {
+        val roots = synchronized(lock) {
+            nodes.values.filter { it.parentId == null }
+        }
         val columns = projectionOrDefault(projection, ROOT_COLUMNS)
         return MatrixCursor(columns).apply {
-            addProjectedRow(
-                this,
-                mapOf(
-                    DocumentsContract.Root.COLUMN_ROOT_ID to ROOT_ID,
-                    DocumentsContract.Root.COLUMN_FLAGS to (
-                        DocumentsContract.Root.FLAG_SUPPORTS_CREATE or
-                            DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD
-                        ),
-                    DocumentsContract.Root.COLUMN_TITLE to "Nexora SAF Test",
-                    DocumentsContract.Root.COLUMN_DOCUMENT_ID to ROOT_ID,
-                    DocumentsContract.Root.COLUMN_MIME_TYPES to "*/*",
-                    DocumentsContract.Root.COLUMN_AVAILABLE_BYTES to rootDirectory().usableSpace
+            roots.forEach { root ->
+                addProjectedRow(
+                    this,
+                    mapOf(
+                        DocumentsContract.Root.COLUMN_ROOT_ID to root.id,
+                        DocumentsContract.Root.COLUMN_FLAGS to (
+                            DocumentsContract.Root.FLAG_SUPPORTS_CREATE or
+                                DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD
+                            ),
+                        DocumentsContract.Root.COLUMN_TITLE to "Nexora SAF Test",
+                        DocumentsContract.Root.COLUMN_DOCUMENT_ID to root.id,
+                        DocumentsContract.Root.COLUMN_MIME_TYPES to "*/*",
+                        DocumentsContract.Root.COLUMN_AVAILABLE_BYTES to AVAILABLE_BYTES
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -45,11 +69,10 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         documentId: String,
         projection: Array<out String>?
     ): Cursor {
-        val file = resolveDocument(documentId)
-        if (!file.exists()) throw FileNotFoundException("Fixture document does not exist")
+        val node = requireNode(documentId)
         val columns = projectionOrDefault(projection, DOCUMENT_COLUMNS)
         return MatrixCursor(columns).apply {
-            addProjectedRow(this, documentValues(documentId, file))
+            addProjectedRow(this, documentValues(node))
         }
     }
 
@@ -58,22 +81,21 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor {
-        val parent = resolveDocument(parentDocumentId)
+        val parent = requireNode(parentDocumentId)
         if (!parent.isDirectory) throw FileNotFoundException("Parent is not a directory")
-        val children = parent.listFiles()
-            ?: throw IOException("Could not enumerate fixture directory")
+        val children = synchronized(lock) {
+            nodes.values.filter { it.parentId == parentDocumentId }.sortedBy { it.name }
+        }
         val columns = projectionOrDefault(projection, DOCUMENT_COLUMNS)
         return MatrixCursor(columns).apply {
-            children.sortedBy { it.name }.forEach { child ->
-                addProjectedRow(this, documentValues(documentIdFor(child), child))
-            }
+            children.forEach { child -> addProjectedRow(this, documentValues(child)) }
         }
     }
 
     override fun queryChildDocuments(
         parentDocumentId: String,
         projection: Array<out String>?,
-        queryArgs: Bundle?
+        queryArgs: android.os.Bundle?
     ): Cursor = queryChildDocuments(parentDocumentId, projection, null as String?)
 
     override fun openDocument(
@@ -82,12 +104,20 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         signal: CancellationSignal?
     ): ParcelFileDescriptor {
         signal?.throwIfCanceled()
-        val file = resolveDocument(documentId)
-        if (!file.isFile) throw FileNotFoundException("Fixture document is not a file")
-        if (mode.contains('w') && documentId == failedWriteDocumentId) {
-            throw FileNotFoundException("Injected fixture write failure")
+        val node = requireNode(documentId)
+        if (node.isDirectory) throw FileNotFoundException("Fixture document is a directory")
+
+        if (mode.contains('w')) {
+            if (documentId.split('/').any { it.startsWith(FAILED_WRITE_DIRECTORY_PREFIX) }) {
+                throw FileNotFoundException("Injected fixture write failure")
+            }
+            return openForWrite(node)
         }
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+        awaitPendingWrite(documentId)
+        val snapshot = synchronized(lock) {
+            requireNodeLocked(documentId).content.copyOf()
+        }
+        return openForRead(snapshot)
     }
 
     override fun createDocument(
@@ -96,97 +126,167 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         displayName: String
     ): String {
         requireSafeName(displayName)
-        val parent = resolveDocument(parentDocumentId)
+        val parent = requireNode(parentDocumentId)
         if (!parent.isDirectory) throw FileNotFoundException("Destination parent is not a directory")
-        val destination = File(parent, displayName)
-        if (destination.canonicalFile.parentFile != parent.canonicalFile) {
-            throw FileNotFoundException("Destination escaped its parent")
+
+        return synchronized(lock) {
+            val id = "${parentDocumentId}/${displayName}"
+            if (nodes.containsKey(id)) {
+                throw FileNotFoundException("Fixture document already exists")
+            }
+            nodes[id] = Node(
+                id = id,
+                parentId = parentDocumentId,
+                name = displayName,
+                mimeType = if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    DocumentsContract.Document.MIME_TYPE_DIR
+                } else {
+                    "application/octet-stream"
+                }
+            )
+            id
         }
-        val created = when (mimeType) {
-            DocumentsContract.Document.MIME_TYPE_DIR -> destination.mkdir()
-            else -> destination.createNewFile()
-        }
-        if (!created) throw FileNotFoundException("Fixture document already exists or could not be created")
-        return documentIdFor(destination)
     }
 
     override fun deleteDocument(documentId: String) {
-        if (documentId == ROOT_ID) throw FileNotFoundException("The fixture root cannot be deleted")
-        val target = resolveDocument(documentId)
-        if (!target.exists() || !target.deleteRecursively()) {
-            throw FileNotFoundException("Could not delete fixture document")
+        synchronized(lock) {
+            val node = requireNodeLocked(documentId)
+            if (node.parentId == null) {
+                throw FileNotFoundException("The fixture root cannot be deleted")
+            }
+            nodes.keys
+                .filter { it == documentId || it.startsWith(documentId + "/") }
+                .forEach(nodes::remove)
         }
     }
 
-    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
-        if (parentDocumentId == documentId) return false
-        if (parentDocumentId == ROOT_ID) return documentId != ROOT_ID
-        return documentId.startsWith(parentDocumentId + "/")
+    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean =
+        parentDocumentId != documentId && documentId.startsWith(parentDocumentId + "/")
+
+    private fun openForWrite(node: Node): ParcelFileDescriptor {
+        val pipe = ParcelFileDescriptor.createPipe()
+        val latch = CountDownLatch(1)
+        pendingWrites[node.id] = latch
+        Thread(
+            {
+                try {
+                    val bytes = ParcelFileDescriptor.AutoCloseInputStream(pipe[0]).use {
+                        it.readBytes()
+                    }
+                    synchronized(lock) {
+                        nodes[node.id]?.content = bytes
+                    }
+                } catch (failure: Throwable) {
+                    writeFailures[node.id] = failure
+                } finally {
+                    pendingWrites.remove(node.id, latch)
+                    latch.countDown()
+                }
+            },
+            "nexora-saf-fixture-write"
+        ).apply {
+            isDaemon = true
+            start()
+        }
+        return pipe[1]
     }
 
-    private fun documentValues(documentId: String, file: File): Map<String, Any?> {
-        val directory = file.isDirectory
-        val flags = if (directory) {
+    private fun openForRead(content: ByteArray): ParcelFileDescriptor {
+        val pipe = ParcelFileDescriptor.createPipe()
+        Thread(
+            {
+                ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { output ->
+                    output.write(content)
+                    output.flush()
+                }
+            },
+            "nexora-saf-fixture-read"
+        ).apply {
+            isDaemon = true
+            start()
+        }
+        return pipe[0]
+    }
+
+    private fun awaitPendingWrite(documentId: String) {
+        val latch = pendingWrites[documentId] ?: return
+        if (!latch.await(10, TimeUnit.SECONDS)) {
+            throw IOException("Timed out waiting for the fixture document write to finish")
+        }
+        writeFailures.remove(documentId)?.let { failure ->
+            throw IOException("Fixture document write failed", failure)
+        }
+    }
+
+    private fun requireNode(documentId: String): Node = synchronized(lock) {
+        requireNodeLocked(documentId)
+    }
+
+    private fun requireNodeLocked(documentId: String): Node {
+        val rootId = documentId.substringBefore('/')
+        ensureRootLocked(rootId)
+        return nodes[documentId] ?: throw FileNotFoundException("Fixture document does not exist")
+    }
+
+    private fun ensureRootLocked(rootId: String) {
+        if (!rootId.startsWith(ROOT_ID_PREFIX)) {
+            throw FileNotFoundException("Invalid fixture root ID")
+        }
+        if (nodes.containsKey(rootId)) return
+
+        nodes[rootId] = Node(
+            id = rootId,
+            parentId = null,
+            name = "Fixture Root",
+            mimeType = DocumentsContract.Document.MIME_TYPE_DIR
+        )
+        addDirectory(rootId, "minecraftWorlds")
+        addDirectory("${rootId}/minecraftWorlds", "World One")
+        addDirectory("${rootId}/minecraftWorlds/World One", "db")
+        addDirectory("${rootId}/minecraftWorlds/World One", "empty-folder")
+        addFile("${rootId}/minecraftWorlds/World One", "level.dat", "level-data".toByteArray())
+        addFile("${rootId}/minecraftWorlds/World One/db", "000001.ldb", byteArrayOf(1, 2, 3, 4))
+    }
+
+    private fun addDirectory(parentId: String, name: String) {
+        val id = "${parentId}/${name}"
+        nodes[id] = Node(
+            id = id,
+            parentId = parentId,
+            name = name,
+            mimeType = DocumentsContract.Document.MIME_TYPE_DIR
+        )
+    }
+
+    private fun addFile(parentId: String, name: String, content: ByteArray) {
+        val id = "${parentId}/${name}"
+        nodes[id] = Node(
+            id = id,
+            parentId = parentId,
+            name = name,
+            mimeType = "application/octet-stream",
+            content = content
+        )
+    }
+
+    private fun documentValues(node: Node): Map<String, Any?> = mapOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID to node.id,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME to node.name,
+        DocumentsContract.Document.COLUMN_MIME_TYPE to node.mimeType,
+        DocumentsContract.Document.COLUMN_SIZE to if (node.isDirectory) 0L else node.content.size.toLong(),
+        DocumentsContract.Document.COLUMN_LAST_MODIFIED to 0L,
+        DocumentsContract.Document.COLUMN_FLAGS to if (node.isDirectory) {
             DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE or
                 DocumentsContract.Document.FLAG_SUPPORTS_DELETE
         } else {
             DocumentsContract.Document.FLAG_SUPPORTS_WRITE or
                 DocumentsContract.Document.FLAG_SUPPORTS_DELETE
         }
-        return mapOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID to documentId,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME to
-                if (documentId == ROOT_ID) "Fixture Root" else file.name,
-            DocumentsContract.Document.COLUMN_MIME_TYPE to
-                if (directory) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream",
-            DocumentsContract.Document.COLUMN_SIZE to if (directory) 0L else file.length(),
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED to file.lastModified(),
-            DocumentsContract.Document.COLUMN_FLAGS to flags
-        )
-    }
-
-    private fun rootDirectory(): File {
-        val providerContext = requireNotNull(context)
-        val storageBase = providerContext.externalCacheDir
-            ?: providerContext.getExternalFilesDir(null)
-            ?: throw IOException("External app-specific storage is unavailable for the provider fixture")
-        if (!storageBase.exists() && !storageBase.mkdirs()) {
-            throw IOException("Could not create provider fixture storage")
-        }
-        val root = File(storageBase, ROOT_DIRECTORY_NAME).canonicalFile
-        if (!root.exists() && !root.mkdirs()) {
-            throw IOException("Could not create the DocumentsProvider fixture root")
-        }
-        if (!root.isDirectory) throw IOException("Fixture root is not a directory")
-        return root
-    }
-
-    private fun resolveDocument(documentId: String): File {
-        val root = rootDirectory()
-        if (documentId == ROOT_ID) return root
-        val segments = documentId.split('/')
-        if (segments.isEmpty() || segments.any { it.isBlank() || it == "." || it == ".." || File(it).name != it }) {
-            throw FileNotFoundException("Invalid fixture document ID")
-        }
-        val target = segments.fold(root) { parent, segment -> File(parent, segment) }.canonicalFile
-        if (!target.path.startsWith(root.path + File.separator)) {
-            throw FileNotFoundException("Fixture document escaped the provider root")
-        }
-        return target
-    }
-
-    private fun documentIdFor(file: File): String {
-        val root = rootDirectory()
-        val target = file.canonicalFile
-        if (!target.path.startsWith(root.path + File.separator)) {
-            throw FileNotFoundException("Fixture document escaped the provider root")
-        }
-        return target.relativeTo(root).invariantSeparatorsPath
-    }
+    )
 
     private fun requireSafeName(name: String) {
         if (name.isBlank() || name == "." || name == ".." ||
-            name.contains('/') || name.contains('\\') || File(name).name != name
+            name.contains('/') || name.contains('\\')
         ) {
             throw FileNotFoundException("Invalid fixture document name")
         }
@@ -194,11 +294,9 @@ class FixtureDocumentsProvider : DocumentsProvider() {
 
     companion object {
         const val AUTHORITY = "com.snowgemm.nexora.test.saf"
-        const val ROOT_ID = "root"
-        private const val ROOT_DIRECTORY_NAME = "nexora-documents-provider-fixture"
-
-        @Volatile
-        private var failedWriteDocumentId: String? = null
+        private const val ROOT_ID_PREFIX = "root-"
+        private const val FAILED_WRITE_DIRECTORY_PREFIX = "Nexora Failed-"
+        private const val AVAILABLE_BYTES = 128L * 1024 * 1024
 
         private val ROOT_COLUMNS = arrayOf(
             DocumentsContract.Root.COLUMN_ROOT_ID,
@@ -218,24 +316,6 @@ class FixtureDocumentsProvider : DocumentsProvider() {
             DocumentsContract.Document.COLUMN_FLAGS
         )
 
-        fun reset(context: Context): File {
-            failedWriteDocumentId = null
-            val storageBase = context.externalCacheDir
-                ?: context.getExternalFilesDir(null)
-                ?: throw IOException("External app-specific storage is unavailable for the provider fixture")
-            if (!storageBase.exists() && !storageBase.mkdirs()) {
-                throw IOException("Could not create provider fixture storage")
-            }
-            val root = File(storageBase, ROOT_DIRECTORY_NAME)
-            if (root.exists() && !root.deleteRecursively()) {
-                throw IOException("Could not clear the DocumentsProvider fixture")
-            }
-            if (!root.mkdirs() && !root.isDirectory) {
-                throw IOException("Could not reset the DocumentsProvider fixture")
-            }
-            return root
-        }
-
         fun grantTree(
             providerContext: Context,
             targetContext: Context,
@@ -249,7 +329,8 @@ class FixtureDocumentsProvider : DocumentsProvider() {
                             Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         )
             )
-            val treeUri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, ROOT_ID)
+            val rootId = ROOT_ID_PREFIX + UUID.randomUUID().toString()
+            val treeUri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, rootId)
             providerContext.grantUriPermission(
                 targetContext.packageName,
                 treeUri,
@@ -259,10 +340,6 @@ class FixtureDocumentsProvider : DocumentsProvider() {
             )
             targetContext.contentResolver.takePersistableUriPermission(treeUri, modeFlags)
             return treeUri
-        }
-
-        fun injectWriteFailure(documentId: String?) {
-            failedWriteDocumentId = documentId
         }
 
         fun projectionOrDefault(
