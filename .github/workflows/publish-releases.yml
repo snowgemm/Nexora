@@ -60,14 +60,52 @@ jobs:
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
-      - name: Download Android build artifacts
+      - name: Download only the selected channel release artifacts
         if: steps.source.outputs.publish == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p downloaded
-          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir downloaded
-          test -n "$(find downloaded -type f -print -quit)"
+
+          if [[ "$HEAD_BRANCH" == "main" ]]; then
+            CHANNEL_KEY="nightly"
+          else
+            CHANNEL_KEY="stable"
+          fi
+
+          ARTIFACTS=(
+            "nexora-$CHANNEL_KEY-arm64-v8a-$TARGET_SHA"
+            "nexora-$CHANNEL_KEY-x86_64-$TARGET_SHA"
+            "nexora-$CHANNEL_KEY-update-manifest-$TARGET_SHA"
+          )
+
+          downloaded_ok=false
+          for attempt in 1 2 3 4; do
+            rm -rf downloaded
+            mkdir -p downloaded
+            args=()
+            for artifact in "${ARTIFACTS[@]}"; do
+              args+=(--name "$artifact")
+            done
+
+            if gh run download "$SOURCE_RUN_ID" \
+              --repo "$GITHUB_REPOSITORY" \
+              --dir downloaded \
+              "${args[@]}" &&
+              [[ -n "$(find downloaded -type f -print -quit)" ]]; then
+              downloaded_ok=true
+              break
+            fi
+
+            if [[ "$attempt" -eq 4 ]]; then
+              echo "::error::Could not download the three required $CHANNEL_KEY release artifacts after four attempts."
+              exit 1
+            fi
+
+            echo "::warning::Artifact storage download failed (attempt $attempt/4); retrying with only the required channel assets."
+            sleep "$((attempt * 10))"
+          done
+
+          test "$downloaded_ok" = true
 
       - name: Validate and assemble Android release assets
         if: steps.source.outputs.publish == 'true'

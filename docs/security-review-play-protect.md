@@ -23,20 +23,20 @@ The published ARM64 APK was retrieved from the matching Android Actions artifact
 
 ## Manifest and code observations
 
-The decoded release manifest declares:
+The decoded release manifest from the investigated build declares:
 
 - `INTERNET`
 - `REQUEST_INSTALL_PACKAGES`
 - a package visibility query for `com.mojang.minecraftpe`
 
-It does not declare broad storage access, contacts, SMS, call-log, location, Accessibility Service, notification-listener or Device Admin permissions. AndroidX contributes a protected exported ProfileInstaller receiver; the app's own update provider and install-status receiver are not exported.
+It does not declare broad storage access, contacts, SMS, call-log, location, Accessibility Service, notification-listener or Device Admin permissions. AndroidX contributes a protected exported ProfileInstaller receiver; the app's install-status receiver is not exported. The FileProvider previously used only for Nexora self-update hand-off was removed in the remediation commit.
 
 Static inspection found:
 
 - The Rust FFI library provides local archive validation, backup, verification and restore operations. Its embedded strings identify the Nexora archive/core modules; no application-level HTTP endpoint or telemetry SDK was found in that native library.
 - The native runtime library in this artifact is a GameActivity feasibility host. Its source renders a local diagnostic surface and writes a session JSON file inside Nexora's app-private instance directory. It does not load Minecraft code from another APK.
 - The APK-resident native-library loader probe is guarded by a Debug-only CMake condition and is not present in the inspected Release library.
-- The updater's network client is limited to GitHub's allowlisted HTTPS hosts, bounded metadata/redirect handling, release-manifest validation, APK identity checks and signer comparison.
+- The release-check client is limited to GitHub's allowlisted HTTPS hosts, bounded metadata/redirect handling, release-manifest validation and canonical release-page validation. It no longer downloads or installs Nexora APKs. SHA-256 and file-size metadata remain available to identify the exact published asset. The separate Minecraft APK installer performs its own package and signer checks.
 - The Minecraft package install planner accepts only `com.mojang.minecraftpe`, requires the same current signer as the installed package, and requests Android's user-confirmed install flow.
 - No ads, analytics or third-party attribution SDK was identified in the app dependency declarations reviewed for this artifact.
 
@@ -53,10 +53,14 @@ The in-app Nexora updater previously downloaded its own APK and launched Android
 
 The FileProvider that existed only for Nexora self-update APK hand-off and its cache-path XML configuration are also removed. The Minecraft update flow remains separate and user-initiated. It is constrained to the official Minecraft Bedrock package and matching installed signer; Android still presents its own confirmation. The permission therefore remains in the manifest for this product capability, not for Nexora self-updates.
 
+## Validation after remediation
+
+Commit [`532dee6`](https://github.com/snowgemm/Nexora/commit/532dee60237b6d932ca0bbf20623daa5f29653f1) completed Android CI run #149 successfully. The run passed Rust JNI compilation, Android unit tests, lint, signed Stable/Nightly APK assembly, verification of all four ABI/channel APKs, and GameActivity instrumentation on both Android 35 and the 16 KB emulator.
+
 ## Remaining verification
 
-- Run Android unit tests, lint, release builds and the 16 KiB emulator/instrumentation workflow on the updated commit.
 - Inspect the newly built APK to verify that the updater no longer references Nexora self-installation or FileProvider-based APK hand-off.
+- Publish the verified Nightly APKs to the rolling GitHub Release; the first publish attempt hit a GitHub Actions artifact-storage HTTP 503 egress limit.
 - Retest the updated Nightly APK with Google Play Protect on a device.
 - If the same Riskware warning remains after policy and behavior review, submit the exact release APK and evidence through Google's Play Protect appeal process. Only Google can confirm or change its classification.
 
