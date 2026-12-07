@@ -54,9 +54,33 @@ jobs:
           fi
 
           if [[ "$CURRENT_SHA" != "$TARGET_SHA" ]]; then
-            echo "::notice::Skipping stale Android build $TARGET_SHA; current ref points to $CURRENT_SHA."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            if [[ "$HEAD_BRANCH" != "main" ]]; then
+              echo "::notice::Skipping stale version-tagged Android build $TARGET_SHA; ref now points to $CURRENT_SHA."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            # A newer website-only commit must not invalidate an already-tested APK.
+            # Never publish if Android source, build configuration, Rust core or CI inputs changed.
+            COMPARE_JSON="$(gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...$CURRENT_SHA")"
+            COMPARE_STATUS="$(jq -r '.status // "unknown"' <<< "$COMPARE_JSON")"
+            DIFF_FILE_COUNT="$(jq '.files | length' <<< "$COMPARE_JSON")"
+            if [[ "$COMPARE_STATUS" != "ahead" || "$DIFF_FILE_COUNT" -ge 300 ]]; then
+              echo "::notice::Skipping stale Android build; the main ref diverged or the diff is too large to validate safely."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            CHANGED_PATHS="$(jq -r '.files[]? | .filename, (.previous_filename // empty)' <<< "$COMPARE_JSON")"
+            UNSAFE_PATHS="$(printf '%s\n' "$CHANGED_PATHS" | grep -Ev '^(website/|\.github/workflows/pages\.yml$)' || true)"
+            if [[ -n "$UNSAFE_PATHS" ]]; then
+              echo "::notice::Skipping stale Android build because Android-relevant paths changed after it was built:"
+              printf '%s\n' "$UNSAFE_PATHS"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "::notice::Main advanced only through website or Pages workflow files; the Android artifact remains based on verified commit $TARGET_SHA."
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
