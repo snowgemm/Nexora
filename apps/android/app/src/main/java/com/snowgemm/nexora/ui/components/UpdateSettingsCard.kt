@@ -3,11 +3,9 @@ package com.snowgemm.nexora.ui.components
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -34,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,8 +51,6 @@ import com.snowgemm.nexora.updates.UpdateCenter
 import com.snowgemm.nexora.updates.UpdateChannel
 import com.snowgemm.nexora.updates.UpdatePreferences
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import java.io.File
 
 @Composable
 internal fun UpdateSettingsCard(
@@ -68,23 +62,17 @@ internal fun UpdateSettingsCard(
     val channel = if (receivesNightly) UpdateChannel.NIGHTLY else UpdateChannel.STABLE
     var checkRequest by remember { mutableIntStateOf(0) }
     var isChecking by remember { mutableStateOf(false) }
-    var isDownloading by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf(0f) }
     var update by remember { mutableStateOf<AppUpdate?>(null) }
-    var downloadedApk by remember { mutableStateOf<File?>(null) }
     var message by remember { mutableStateOf("Đang kiểm tra kênh cập nhật…") }
     var error by remember { mutableStateOf<String?>(null) }
     var showDialog by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     LaunchedEffect(channel, checkRequest) {
         isChecking = true
         error = null
         try {
-            updater.pruneStaleDownloads()
             val found = updater.checkForUpdate(channel)
             update = found
-            downloadedApk = null
             if (found != null) {
                 message = "Có bản cập nhật · ${found.versionName}"
                 showDialog = true
@@ -152,18 +140,17 @@ internal fun UpdateSettingsCard(
                     ) {
                         Text("Nhận cập nhật Nightly", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
-                            "Bật để theo dõi Nightly, tắt để theo dõi Stable. Nếu Stable cũ hơn bản đang cài, hãy chờ bản Stable mới hơn.",
+                            "Bật để theo dõi Nightly, tắt để theo dõi Stable. Nexora sẽ mở trang phát hành để bạn tự tải và xác nhận cài đặt.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
                         checked = receivesNightly,
-                        enabled = !isChecking && !isDownloading,
+                        enabled = !isChecking,
                         onCheckedChange = {
                             receivesNightly = it
                             UpdatePreferences.setReceivesNightly(activityContext, it)
-                            downloadedApk = null
                             update = null
                             showDialog = false
                             error = null
@@ -181,7 +168,7 @@ internal fun UpdateSettingsCard(
     
                 OutlinedButton(
                     onClick = { checkRequest += 1 },
-                    enabled = !isChecking && !isDownloading,
+                    enabled = !isChecking,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     AnimatedContent(
@@ -199,7 +186,7 @@ internal fun UpdateSettingsCard(
     if (showDialog && update != null) {
         val pending = requireNotNull(update)
         AlertDialog(
-            onDismissRequest = { if (!isDownloading) showDialog = false },
+            onDismissRequest = { showDialog = false },
             title = { Text("Nexora có bản cập nhật mới") },
             text = {
                 Column(
@@ -219,74 +206,34 @@ internal fun UpdateSettingsCard(
                     )
                     Text("Có gì mới", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     MarkdownChangelog(pending.notes.ifBlank { "Chưa có ghi chú phát hành." })
-                    AnimatedVisibility(
-                        visible = isDownloading,
-                        enter = fadeIn() + scaleIn(initialScale = 0.98f),
-                        exit = fadeOut()
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                            Text(
-                                "${(progress * 100).toInt()}% · đang xác minh SHA-256 và chữ ký APK",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    if (downloadedApk != null) {
-                        Text(
-                            "Tệp đã xác minh. Android sẽ yêu cầu xác nhận cài đặt.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    Text(
+                        "Tải ${pending.fileName} từ trang phát hành chính thức. Sau đó mở APK bằng trình quản lý tệp và xác nhận cài đặt trong Android.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "SHA-256: ${pending.sha256}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !isDownloading,
                     onClick = {
-                        val ready = downloadedApk
-                        if (ready != null) {
-                            runCatching { updater.openInstaller(activityContext, ready) }
-                                .onSuccess { opened ->
-                                    if (!opened) {
-                                        message = "Đã mở cài đặt Android. Cho phép Nexora cài ứng dụng, quay lại và nhấn Cài đặt cập nhật."
-                                    }
-                                }
-                                .onFailure { error = it.message ?: "Không mở được trình cài đặt Android." }
-                        } else {
-                            scope.launch {
-                                isDownloading = true
-                                progress = 0f
-                                error = null
-                                try {
-                                    downloadedApk = updater.downloadAndVerify(pending) { done, total ->
-                                        progress = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                    }
-                                    message = "Đã tải và xác minh. Xác nhận cài đặt trong Android."
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Exception) {
-                                    error = failure.message ?: "Tải cập nhật thất bại."
-                                } finally {
-                                    isDownloading = false
-                                }
+                        runCatching { updater.openReleasePage(activityContext, pending) }
+                            .onSuccess {
+                                message = "Đã mở trang phát hành chính thức. Tải APK phù hợp rồi cài bằng Android."
+                                showDialog = false
                             }
-                        }
+                            .onFailure { error = it.message ?: "Không mở được trang phát hành Nexora." }
                     }
                 ) {
-                    Text(
-                        when {
-                            downloadedApk != null -> "Cài đặt cập nhật"
-                            isDownloading -> "Đang tải…"
-                            else -> "Tải cập nhật"
-                        }
-                    )
+                    Text("Mở trang phát hành")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { if (!isDownloading) showDialog = false }) { Text("Để sau") }
+                TextButton(onClick = { showDialog = false }) { Text("Để sau") }
             }
         )
     }

@@ -1,0 +1,68 @@
+# Android security review — Play Protect investigation
+
+**Reviewed:** 2026-12-08  
+**Artifact:** Nexora Nightly ARM64, build 144  
+**Source commit:** `04d6a3fe5c951d91d7fd1b79d974ef5ffc5f9d01`
+
+## Observed Play Protect classification
+
+The supplied device screenshot shows the Vietnamese **“Harmful app blocked”** dialog. Its wording corresponds to Google's documented **Riskware** warning string. This is not the “uncommon app” notice shown only because Google has not seen a developer's app before. The screenshot does not identify the exact behavior or component that caused the classification.
+
+## Artifact checks
+
+The published ARM64 APK was retrieved from the matching Android Actions artifact and independently hashed:
+
+- Package: `com.snowgemm.nexora`
+- Version: `0.1.0-nightly.144`
+- Minimum SDK: 23; target SDK: 36
+- APK SHA-256: `12565f62d3833def07762f72662076d5e6806c81b6adedf501e753f8debc4f32`
+- One DEX file; three ARM64 shared libraries.
+- Native ELF load segments use 16 KiB alignment.
+- Nightly and Stable ARM64 artifacts from the same CI run use the same signing-certificate fingerprint.
+- APK contains a standard APK Signature Scheme v2 signing block.
+
+## Manifest and code observations
+
+The decoded release manifest declares:
+
+- `INTERNET`
+- `REQUEST_INSTALL_PACKAGES`
+- a package visibility query for `com.mojang.minecraftpe`
+
+It does not declare broad storage access, contacts, SMS, call-log, location, Accessibility Service, notification-listener or Device Admin permissions. AndroidX contributes a protected exported ProfileInstaller receiver; the app's own update provider and install-status receiver are not exported.
+
+Static inspection found:
+
+- The Rust FFI library provides local archive validation, backup, verification and restore operations. Its embedded strings identify the Nexora archive/core modules; no application-level HTTP endpoint or telemetry SDK was found in that native library.
+- The native runtime library in this artifact is a GameActivity feasibility host. Its source renders a local diagnostic surface and writes a session JSON file inside Nexora's app-private instance directory. It does not load Minecraft code from another APK.
+- The APK-resident native-library loader probe is guarded by a Debug-only CMake condition and is not present in the inspected Release library.
+- The updater's network client is limited to GitHub's allowlisted HTTPS hosts, bounded metadata/redirect handling, release-manifest validation, APK identity checks and signer comparison.
+- The Minecraft package install planner accepts only `com.mojang.minecraftpe`, requires the same current signer as the installed package, and requests Android's user-confirmed install flow.
+- No ads, analytics or third-party attribution SDK was identified in the app dependency declarations reviewed for this artifact.
+
+These findings do not prove the application is free of vulnerabilities or that Google's classifier is wrong. They are a bounded static review of the inspected source and one built artifact; runtime behavior, dependency internals and Google's server-side classification remain outside this check.
+
+## Remediation applied
+
+The in-app Nexora updater previously downloaded its own APK and launched Android's package installer through a FileProvider. Google's `REQUEST_INSTALL_PACKAGES` policy explicitly prohibits using that permission for ordinary self-updates. The updater now:
+
+1. checks the selected Stable/Nightly channel and release metadata;
+2. validates the expected ABI asset metadata and canonical GitHub release URL;
+3. opens the official GitHub release page in the user's browser;
+4. leaves APK download and installation confirmation to the user and Android.
+
+The FileProvider that existed only for Nexora self-update APK hand-off and its cache-path XML configuration are also removed. The Minecraft update flow remains separate and user-initiated. It is constrained to the official Minecraft Bedrock package and matching installed signer; Android still presents its own confirmation. The permission therefore remains in the manifest for this product capability, not for Nexora self-updates.
+
+## Remaining verification
+
+- Run Android unit tests, lint, release builds and the 16 KiB emulator/instrumentation workflow on the updated commit.
+- Inspect the newly built APK to verify that the updater no longer references Nexora self-installation or FileProvider-based APK hand-off.
+- Retest the updated Nightly APK with Google Play Protect on a device.
+- If the same Riskware warning remains after policy and behavior review, submit the exact release APK and evidence through Google's Play Protect appeal process. Only Google can confirm or change its classification.
+
+## Official references
+
+- [Google Play Protect warning guidance](https://developers.google.com/android/play-protect/warning-dev-guidance)
+- [Google Play Protect warning strings](https://developers.google.com/android/play-protect/warning-strings)
+- [Google Play policy for REQUEST_INSTALL_PACKAGES](https://support.google.com/googleplay/android-developer/answer/12085295)
+- [Android dynamic code loading security guidance](https://developer.android.com/privacy-and-security/risks/dynamic-code-loading)

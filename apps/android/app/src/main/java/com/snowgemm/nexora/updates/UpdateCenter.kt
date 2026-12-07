@@ -2,23 +2,18 @@ package com.snowgemm.nexora.updates
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import androidx.core.content.FileProvider
 import com.snowgemm.nexora.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
-import java.security.MessageDigest
 
 enum class UpdateChannel(val tag: String, val label: String) {
     NIGHTLY("nightly", "Nightly"),
@@ -32,9 +27,9 @@ data class AppUpdate(
     val commit: String,
     val notes: String,
     val fileName: String,
-    val downloadUrl: String,
     val sha256: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val releasePageUrl: String
 )
 
 object UpdatePreferences {
@@ -63,6 +58,9 @@ class UpdateCenter(private val context: Context) {
         ) {
             throw IOException("GitHub returned release metadata for the wrong update channel.")
         }
+
+        val releasePageUrl = release.optString("html_url")
+        UpdateEndpointPolicy.requireReleasePage(releasePageUrl, channel.tag)
 
         val assets = release.optJSONArray("assets")
             ?: throw IOException("Release metadata has no assets.")
@@ -118,143 +116,27 @@ class UpdateCenter(private val context: Context) {
             commit = commit,
             notes = release.optString("body").take(MAX_CHANGELOG_CHARS),
             fileName = fileName,
-            downloadUrl = downloadUrl,
             sha256 = sha256,
-            sizeBytes = sizeBytes
+            sizeBytes = sizeBytes,
+            releasePageUrl = releasePageUrl
         )
-    }
-
-    suspend fun pruneStaleDownloads() = withContext(Dispatchers.IO) {
-        val directory = File(context.cacheDir, "updates")
-        val files = directory.listFiles() ?: return@withContext
-        val now = System.currentTimeMillis()
-        for (file in files) {
-            val maxAge = when {
-                file.name.endsWith(".part") -> PARTIAL_MAX_AGE_MS
-                file.extension.equals("apk", ignoreCase = true) -> VERIFIED_MAX_AGE_MS
-                else -> continue
-            }
-            if (now - file.lastModified() > maxAge) file.delete()
-        }
-    }
-
-    suspend fun downloadAndVerify(
-        update: AppUpdate,
-        onProgress: suspend (downloaded: Long, total: Long) -> Unit
-    ): File = withContext(Dispatchers.IO) {
-        UpdateEndpointPolicy.requireReleaseAsset(
-            update.downloadUrl,
-            update.channel.tag,
-            update.fileName
-        )
-        val supportedAbi = Build.SUPPORTED_ABIS.firstOrNull {
-            it == "arm64-v8a" || it == "x86_64"
-        } ?: throw IOException("This device ABI is not supported by Nexora builds.")
-        val expectedFileName = "Nexora-${update.channel.label}-$supportedAbi.apk"
-        if (update.fileName != expectedFileName ||
-            !update.sha256.matches(SHA256_PATTERN) ||
-            update.sizeBytes !in 1L..MAX_APK_BYTES
-        ) {
-            throw IOException("The update details are invalid.")
-        }
-
-        val directory = File(context.cacheDir, "updates")
-        if (!directory.exists() && !directory.mkdirs()) {
-            throw IOException("Could not create the update cache directory.")
-        }
-        if (!directory.isDirectory) throw IOException("The update cache path is not a directory.")
-
-        val cacheFileName = "${update.channel.tag}-${update.versionCode}-${update.sha256.take(12)}-${update.fileName}"
-        val destination = File(directory, cacheFileName)
-        val partial = File(directory, "$cacheFileName.${System.nanoTime()}.part")
-        val connection = openConnection(update.downloadUrl)
-        try {
-            val announcedSize = connection.contentLength.toLong()
-            if (announcedSize > 0 && announcedSize != update.sizeBytes) {
-                throw IOException("The APK size does not match the update manifest.")
-            }
-            connection.inputStream.use { input ->
-                partial.outputStream().buffered().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var downloaded = 0L
-                    var lastReported = 0L
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        downloaded += count
-                        if (downloaded > update.sizeBytes || downloaded > MAX_APK_BYTES) {
-                            throw IOException("The APK exceeds its declared size limit.")
-                        }
-                        output.write(buffer, 0, count)
-                        if (downloaded - lastReported >= PROGRESS_STEP_BYTES) {
-                            lastReported = downloaded
-                            withContext(Dispatchers.Main) {
-                                onProgress(downloaded, update.sizeBytes)
-                            }
-                        }
-                    }
-                    output.flush()
-                    if (downloaded != update.sizeBytes) {
-                        throw IOException("The APK download is incomplete.")
-                    }
-                    withContext(Dispatchers.Main) {
-                        onProgress(downloaded, update.sizeBytes)
-                    }
-                }
-            }
-
-            if (!sha256(partial).equals(update.sha256, ignoreCase = true)) {
-                throw IOException("SHA-256 verification failed. The downloaded APK was rejected.")
-            }
-            verifyPackageIdentity(partial, update)
-            if (destination.exists()) {
-                if (sha256(destination).equals(update.sha256, ignoreCase = true)) {
-                    verifyPackageIdentity(destination, update)
-                    partial.delete()
-                    return@withContext destination
-                }
-                if (!destination.delete()) {
-                    throw IOException("Could not replace the corrupted cached APK.")
-                }
-            }
-            if (!partial.renameTo(destination)) {
-                throw IOException("Could not finalize the verified APK download.")
-            }
-            destination
-        } catch (failure: Exception) {
-            partial.delete()
-            throw failure
-        } finally {
-            connection.disconnect()
-        }
     }
 
     /**
-     * Returns false after opening Android's per-app install permission screen.
-     * The user can return and tap Install again once permission has been granted.
+     * Opens the canonical GitHub release page. Nexora deliberately does not install
+     * its own APK; the user downloads the asset and confirms installation in Android.
      */
-    fun openInstaller(activityContext: Context, apk: File): Boolean {
-        if (!apk.isFile) throw IOException("The verified update APK is no longer available.")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !activityContext.packageManager.canRequestPackageInstalls()
-        ) {
-            val settings = Intent(
-                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${activityContext.packageName}")
-            )
-            activityContext.startActivity(settings)
-            return false
-        }
-        val uri = FileProvider.getUriForFile(
-            activityContext, "${activityContext.packageName}.updates", apk
+    fun openReleasePage(activityContext: Context, update: AppUpdate) {
+        val releaseUri = UpdateEndpointPolicy.requireReleasePage(
+            update.releasePageUrl,
+            update.channel.tag
         )
-        val install = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(releaseUri.toString()))
+        try {
+            activityContext.startActivity(intent)
+        } catch (failure: android.content.ActivityNotFoundException) {
+            throw IOException("No browser or app can open the official Nexora release page.", failure)
         }
-        activityContext.startActivity(install)
-        return true
     }
 
     private fun installedVersionCode(): Long {
@@ -264,56 +146,6 @@ class UpdateCenter(private val context: Context) {
         } else {
             @Suppress("DEPRECATION") installed.versionCode.toLong()
         }
-    }
-
-    private fun verifyPackageIdentity(apk: File, update: AppUpdate) {
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
-        } else {
-            @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
-        }
-        val downloaded = context.packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
-            ?: throw IOException("Android could not read the downloaded APK manifest.")
-        val apkVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            downloaded.longVersionCode
-        } else {
-            @Suppress("DEPRECATION") downloaded.versionCode.toLong()
-        }
-        if (downloaded.packageName != context.packageName ||
-            apkVersionCode != update.versionCode.toLong() ||
-            downloaded.versionName != update.versionName
-        ) {
-            throw IOException("The APK package identity or version does not match the update manifest.")
-        }
-
-        val installed = context.packageManager.getPackageInfo(context.packageName, flags)
-        if (signerDigests(downloaded) != signerDigests(installed)) {
-            throw IOException("The APK signing certificate does not match the installed Nexora app.")
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun signerDigests(info: PackageInfo): Set<String> {
-        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners
-        } else {
-            info.signatures
-        } ?: throw IOException("Could not read the APK signing certificate.")
-        return signatures.map { signature ->
-            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
-                .joinToString("") { "%02x".format(it) }
-        }.toSet()
-    }
-
-    private fun sha256(file: File): String = file.inputStream().buffered().use { input ->
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            digest.update(buffer, 0, count)
-        }
-        digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun getJson(url: String): JSONObject = JSONObject(getText(url))
@@ -382,9 +214,6 @@ class UpdateCenter(private val context: Context) {
         const val MAX_APK_BYTES = 256L * 1024L * 1024L
         const val MAX_METADATA_CHARS = 1_000_000
         const val MAX_CHANGELOG_CHARS = 64_000
-        const val PROGRESS_STEP_BYTES = 256L * 1024L
         const val MAX_REDIRECTS = 5
-        const val PARTIAL_MAX_AGE_MS = 24L * 60 * 60 * 1000
-        const val VERIFIED_MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000
     }
 }

@@ -7,7 +7,8 @@ import java.util.Locale
 
 /**
  * Restricts updater requests and redirects to GitHub's HTTPS release infrastructure.
- * APK integrity is independently checked by SHA-256 and the installed signing certificate.
+ * APK asset metadata is checked against the release manifest; package-install flows perform
+ * their own signer checks before Android receives a user-confirmed install session.
  */
 internal object UpdateEndpointPolicy {
     private val allowedHosts = setOf(
@@ -51,6 +52,19 @@ internal object UpdateEndpointPolicy {
             uri.rawQuery != null
         ) {
             throw IOException("The update asset URL does not match the expected GitHub release.")
+        }
+        return uri
+    }
+
+    @Throws(IOException::class)
+    fun requireReleasePage(rawUrl: String, releaseTag: String): URI {
+        val uri = requireTrustedHttps(rawUrl)
+        val expectedPath = "/snowgemm/Nexora/releases/tag/$releaseTag"
+        if (uri.host != "github.com" ||
+            uri.rawPath != expectedPath ||
+            uri.rawQuery != null
+        ) {
+            throw IOException("The update page is not the canonical Nexora GitHub release.")
         }
         return uri
     }
