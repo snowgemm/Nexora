@@ -1,5 +1,6 @@
 package com.snowgemm.nexora.packages
 
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -21,6 +22,7 @@ class ApkInstallPlannerTest {
         assertEquals(listOf(2, 0, 1), plan.entries.map { it.sourceIndex })
         assertEquals("base.apk", plan.entries.first().sessionName)
         assertEquals(3, plan.entries.map { it.sessionName }.distinct().size)
+        assertEquals(report.artifacts[2].fileSha256, plan.entries.first().sha256)
         assertTrue(plan.entries.drop(1).all { it.sessionName.startsWith("split-") })
     }
 
@@ -48,6 +50,16 @@ class ApkInstallPlannerTest {
         val report = report(artifact("base.apk", null, 100L))
         assertThrows(IllegalArgumentException::class.java) {
             ApkInstallPlanner.create(report, setOf("BB22"))
+        }
+    }
+
+    @Test
+    fun rejectsMalformedPreflightDigest() {
+        val malformed = report(
+            artifact("base.apk", null, 100L).copy(fileSha256 = "not-a-sha256")
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            ApkInstallPlanner.create(malformed, setOf("AA11"))
         }
     }
 
@@ -91,7 +103,9 @@ class ApkInstallPlannerTest {
         configForSplit = null,
         isFeatureSplit = if (splitName == null) null else true,
         currentSignerSha256 = setOf("AA11"),
-        fileSha256 = name,
+        fileSha256 = MessageDigest.getInstance("SHA-256")
+            .digest(name.toByteArray())
+            .joinToString("") { "%02X".format(it.toInt() and 0xFF) },
         fileSizeBytes = sizeBytes,
         nativeAbis = emptySet(),
         signatureVerification = ApkSignatureVerification.UNAVAILABLE_ON_THIS_ANDROID_VERSION

@@ -3,7 +3,8 @@ package com.snowgemm.nexora.packages
 internal data class ApkInstallSessionEntry(
     val sourceIndex: Int,
     val sessionName: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val sha256: String
 )
 
 internal data class ApkInstallSessionPlan(
@@ -17,6 +18,8 @@ internal data class ApkInstallSessionPlan(
  * Manifest split names are never used as filesystem paths.
  */
 internal object ApkInstallPlanner {
+    private val SHA256_PATTERN = Regex("[A-Fa-f0-9]{64}")
+
     fun create(
         report: ApkSplitSetReport,
         installedCurrentSignerSha256: Set<String>
@@ -54,6 +57,9 @@ internal object ApkInstallPlanner {
             if (artifact.fileSizeBytes <= 0L) {
                 throw IllegalArgumentException("${artifact.displayName} is empty.")
             }
+            if (!SHA256_PATTERN.matches(artifact.fileSha256)) {
+                throw IllegalArgumentException("${artifact.displayName} has invalid SHA-256 metadata.")
+            }
             if (artifact.fileSizeBytes > ApkSplitSetValidator.MAX_TOTAL_BYTES - totalBytes) {
                 throw IllegalArgumentException("The APK set exceeds the 3 GiB installation staging limit.")
             }
@@ -81,7 +87,8 @@ internal object ApkInstallPlanner {
                 } else {
                     "split-${position.toString().padStart(4, '0')}.apk"
                 },
-                sizeBytes = report.artifacts[sourceIndex].fileSizeBytes
+                sizeBytes = report.artifacts[sourceIndex].fileSizeBytes,
+                sha256 = report.artifacts[sourceIndex].fileSha256
             )
         }
 

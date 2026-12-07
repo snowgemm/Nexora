@@ -1,8 +1,11 @@
 # Android security review — Play Protect investigation
 
 **Reviewed:** 2026-12-08  
-**Artifact:** Nexora Nightly ARM64, build 144  
-**Source commit:** `04d6a3fe5c951d91d7fd1b79d974ef5ffc5f9d01`
+**Initial artifact examined:** Nexora Nightly ARM64, build 144  
+**Initial source commit:** `04d6a3fe5c951d91d7fd1b79d974ef5ffc5f9d01`  
+**Latest published artifact:** Nexora Nightly ARM64, build 150  
+**Latest source commit:** `a2b946a40ab73f607fb626c3ff280c9ca39181d2`  
+**Latest ARM64 APK SHA-256:** `df0ebdcb363b0adfb354dcb37c9a11669890b8921d8bffcb8921637b70bf6ea7`
 
 ## Observed Play Protect classification
 
@@ -37,7 +40,7 @@ Static inspection found:
 - The native runtime library in this artifact is a GameActivity feasibility host. Its source renders a local diagnostic surface and writes a session JSON file inside Nexora's app-private instance directory. It does not load Minecraft code from another APK.
 - The APK-resident native-library loader probe is guarded by a Debug-only CMake condition and is not present in the inspected Release library.
 - The release-check client is limited to GitHub's allowlisted HTTPS hosts, bounded metadata/redirect handling, release-manifest validation and canonical release-page validation. It no longer downloads or installs Nexora APKs. SHA-256 and file-size metadata remain available to identify the exact published asset. The separate Minecraft APK installer performs its own package and signer checks.
-- The Minecraft package install planner accepts only `com.mojang.minecraftpe`, requires the same current signer as the installed package, and requests Android's user-confirmed install flow.
+- The Minecraft package install planner accepts only `com.mojang.minecraftpe`, requires the same current signer as the installed package, and requests Android's user-confirmed install flow. The installer carries each staged APK's preflight SHA-256 into the install plan and hashes the exact bytes streamed into PackageInstaller before the session can be committed.
 - No ads, analytics or third-party attribution SDK was identified in the app dependency declarations reviewed for this artifact.
 
 These findings do not prove the application is free of vulnerabilities or that Google's classifier is wrong. They are a bounded static review of the inspected source and one built artifact; runtime behavior, dependency internals and Google's server-side classification remain outside this check.
@@ -55,13 +58,13 @@ The FileProvider that existed only for Nexora self-update APK hand-off and its c
 
 ## Validation after remediation
 
-Commit [`532dee6`](https://github.com/snowgemm/Nexora/commit/532dee60237b6d932ca0bbf20623daa5f29653f1) completed Android CI run #149 successfully. The run passed Rust JNI compilation, Android unit tests, lint, signed Stable/Nightly APK assembly, verification of all four ABI/channel APKs, and GameActivity instrumentation on both Android 35 and the 16 KB emulator.
+Commit [`532dee6`](https://github.com/snowgemm/Nexora/commit/532dee60237b6d932ca0bbf20623daa5f29653f1) completed Android CI run #149 successfully. Commit [`a2b946a`](https://github.com/snowgemm/Nexora/commit/a2b946a40ab73f607fb626c3ff280c9ca39181d2) completed Android CI run #150 successfully: Rust JNI compilation, Android unit tests, lint, Android 35 instrumentation, 16 KB emulator instrumentation, signed Stable/Nightly APK assembly, and verification of all four ABI/channel APKs passed. Publisher run [#122](https://github.com/snowgemm/Nexora/actions/runs/47896523421) also succeeded and updated the rolling Nightly Release with build 150. The published ARM64 APK is 4,278,109 bytes and its SHA-256 matches both the CI manifest and GitHub Release asset digest.
 
 ## Remaining verification
 
 - Inspect the newly built APK to verify that the updater no longer references Nexora self-installation or FileProvider-based APK hand-off.
-- Publish the verified Nightly APKs to the rolling GitHub Release; the first publish attempt hit a GitHub Actions artifact-storage HTTP 503 egress limit.
-- Retest the updated Nightly APK with Google Play Protect on a device.
+- Retest the published Nightly build 150 APK with Google Play Protect on a physical device; the server-side Riskware classification cannot be inferred from static checks or CI success.
+- Run the new installer content-transfer tests and the full Android CI after the staging-digest hardening change.
 - If the same Riskware warning remains after policy and behavior review, submit the exact release APK and evidence through Google's Play Protect appeal process. Only Google can confirm or change its classification.
 
 ## Official references
