@@ -27,16 +27,46 @@ jobs:
           test -s website/styles.css
           test -s website/app.js
           test -s website/assets/nexora-mark.svg
+          grep -q 'id="features"' website/index.html
           grep -q 'id="downloads"' website/index.html
-          grep -q 'Nexora-Nightly-arm64-v8a.apk' website/index.html
-          grep -q 'Nexora-Stable-arm64-v8a.apk' website/index.html
+          grep -q 'id="roadmap"' website/index.html
+          grep -q 'data-asset="Nexora-Nightly-arm64-v8a.apk"' website/index.html
+          grep -q 'data-asset="Nexora-Nightly-x86_64.apk"' website/index.html
+          grep -q 'data-asset="Nexora-Stable-arm64-v8a.apk"' website/index.html
+          grep -q 'data-asset="Nexora-Stable-x86_64.apk"' website/index.html
+          grep -q 'data-checksums="nightly"' website/index.html
+          grep -q 'data-checksums="stable"' website/index.html
+          ! grep -qi 'in-app updates.*verify APK identity' website/index.html
           node --check website/app.js
           python3 - <<'PY'
           from html.parser import HTMLParser
           from pathlib import Path
-          parser = HTMLParser()
-          parser.feed(Path("website/index.html").read_text(encoding="utf-8"))
+
+          class SiteParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids = set()
+                  self.fragments = []
+                  self.h1_count = 0
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if "id" in attrs:
+                      self.ids.add(attrs["id"])
+                  href = attrs.get("href", "")
+                  if href.startswith("#") and len(href) > 1:
+                      self.fragments.append(href[1:])
+                  if tag == "h1":
+                      self.h1_count += 1
+
+          html = Path("website/index.html").read_text(encoding="utf-8")
+          parser = SiteParser()
+          parser.feed(html)
           parser.close()
+          missing = sorted(set(parser.fragments) - parser.ids)
+          if missing:
+              raise SystemExit(f"Broken in-page links: {missing}")
+          if parser.h1_count != 1:
+              raise SystemExit(f"Expected exactly one h1, found {parser.h1_count}")
           for item in ("website/styles.css", "website/app.js", "website/assets/nexora-mark.svg"):
               path = Path(item)
               if not path.is_file() or not path.stat().st_size:
