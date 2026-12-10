@@ -34,6 +34,10 @@ class BedrockAppLauncherTest {
                 BedrockInstallationDetector.PACKAGE_NAME,
                 launchIntent?.component?.packageName
             )
+            org.junit.Assert.assertTrue(
+                "Minecraft must launch in its own Android task.",
+                launchIntent!!.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0
+            )
         }
     }
 }
