@@ -10,7 +10,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -29,6 +32,7 @@ data class AppUpdate(
     val fileName: String,
     val sha256: String,
     val sizeBytes: Long,
+    val downloadUrl: String,
     val releasePageUrl: String
 )
 
@@ -118,8 +122,105 @@ class UpdateCenter(private val context: Context) {
             fileName = fileName,
             sha256 = sha256,
             sizeBytes = sizeBytes,
+            downloadUrl = downloadUrl,
             releasePageUrl = releasePageUrl
         )
+    }
+
+
+    fun cachedUpdateFile(update: AppUpdate): File? {
+        val file = File(File(context.cacheDir, UPDATE_CACHE_DIRECTORY), update.fileName)
+        return file.takeIf { it.isFile && it.length() == update.sizeBytes }
+    }
+
+    suspend fun downloadUpdate(
+        update: AppUpdate,
+        onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        val expectedName = "Nexora-\${update.channel.label}-\${Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "x86_64" } ?: throw IOException("Unsupported device ABI.")}.apk"
+        if (update.fileName != expectedName ||
+            update.sizeBytes !in 1L..MAX_APK_BYTES ||
+            !update.sha256.matches(SHA256_PATTERN)
+        ) {
+            throw IOException("The update metadata is invalid.")
+        }
+        UpdateEndpointPolicy.requireReleaseAsset(
+            update.downloadUrl,
+            update.channel.tag,
+            update.fileName
+        )
+
+        val directory = File(context.cacheDir, UPDATE_CACHE_DIRECTORY)
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            throw IOException("Nexora could not prepare private update storage.")
+        }
+        val destination = File(directory, update.fileName)
+        val partial = File(directory, "\${update.fileName}.part")
+        val connection = openConnection(update.downloadUrl)
+        try {
+            val contentLength = connection.contentLengthLong
+            if (contentLength > 0L && contentLength != update.sizeBytes) {
+                throw IOException("The APK size does not match the published update manifest.")
+            }
+
+            val digest = MessageDigest.getInstance("SHA-256")
+            var copied = 0L
+            var lastProgressAt = 0L
+            connection.inputStream.use { input ->
+                FileOutputStream(partial, false).use { output ->
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        if (count.toLong() > update.sizeBytes - copied) {
+                            throw IOException("The downloaded APK exceeds its declared size.")
+                        }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                        copied += count.toLong()
+                        val now = System.currentTimeMillis()
+                        if (now - lastProgressAt >= PROGRESS_INTERVAL_MS || copied == update.sizeBytes) {
+                            lastProgressAt = now
+                            withContext(Dispatchers.Main.immediate) {
+                                onProgress(copied, update.sizeBytes)
+                            }
+                        }
+                    }
+                    output.fd.sync()
+                }
+            }
+
+            if (copied != update.sizeBytes) {
+                throw IOException("The downloaded APK is incomplete.")
+            }
+            val actualSha256 = digest.digest().toHex()
+            if (!actualSha256.equals(update.sha256, ignoreCase = true)) {
+                throw IOException("The downloaded APK failed SHA-256 verification.")
+            }
+
+            if (destination.exists() && !destination.delete()) {
+                throw IOException("Nexora could not replace the previous cached update.")
+            }
+            if (!partial.renameTo(destination)) {
+                partial.copyTo(destination, overwrite = true)
+                if (!partial.delete()) {
+                    destination.delete()
+                    throw IOException("Nexora could not finalize the downloaded APK.")
+                }
+            }
+            destination
+        } catch (failure: Exception) {
+            partial.delete()
+            throw failure
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { byte ->
+        "%02x".format(byte.toInt() and 0xff)
     }
 
     /**
@@ -212,6 +313,9 @@ class UpdateCenter(private val context: Context) {
         val SHA256_PATTERN = Regex("^[a-f0-9]{64}$")
         val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
         const val MAX_APK_BYTES = 256L * 1024L * 1024L
+        const val UPDATE_CACHE_DIRECTORY = "nexora-updates"
+        const val DOWNLOAD_BUFFER_SIZE = 64 * 1024
+        const val PROGRESS_INTERVAL_MS = 150L
         const val MAX_METADATA_CHARS = 1_000_000
         const val MAX_CHANGELOG_CHARS = 64_000
         const val MAX_REDIRECTS = 5
