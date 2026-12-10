@@ -13,6 +13,7 @@ const MAX_EOCD_COMMENT_BYTES: usize = 65_535;
 const ZIP64_SENTINEL_U16: u16 = u16::MAX;
 const ZIP64_SENTINEL_U32: u32 = u32::MAX;
 const EOCD_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
+const ZIP64_LOCATOR_BYTES: usize = 20;
 const ZIP64_LOCATOR_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x06, 0x07];
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -506,7 +507,7 @@ fn preflight_central_directory<R: Read + Seek>(
     archive_size_bytes: u64,
     limits: &ArchiveLimits,
 ) -> Result<(), ArchiveError> {
-    let maximum_tail = EOCD_MIN_BYTES + MAX_EOCD_COMMENT_BYTES;
+    let maximum_tail = EOCD_MIN_BYTES + MAX_EOCD_COMMENT_BYTES + ZIP64_LOCATOR_BYTES;
     let tail_len = archive_size_bytes.min(maximum_tail as u64) as usize;
     if tail_len < EOCD_MIN_BYTES {
         return Err(ArchiveError::MissingEndOfCentralDirectory);
@@ -526,7 +527,10 @@ fn preflight_central_directory<R: Read + Seek>(
         })
         .ok_or(ArchiveError::MissingEndOfCentralDirectory)?;
 
-    if eocd_index >= 20 && tail[eocd_index - 20..eocd_index - 16] == ZIP64_LOCATOR_SIGNATURE {
+    if eocd_index >= ZIP64_LOCATOR_BYTES
+        && tail[eocd_index - ZIP64_LOCATOR_BYTES..eocd_index - ZIP64_LOCATOR_BYTES + 4]
+            == ZIP64_LOCATOR_SIGNATURE
+    {
         return Err(ArchiveError::UnsupportedZip64);
     }
 
@@ -838,4 +842,62 @@ mod tests {
             Err(ArchiveError::OverlappingEntries)
         ));
     }
+
+    fn make_raw_eocd(entries_on_disk: u16, total_entries: u16, central_directory_bytes: u32,
+        central_directory_offset: u32, comment_len: u16) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(22 + usize::from(comment_len));
+        bytes.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
+        bytes.extend_from_slice(&0_u16.to_le_bytes());
+        bytes.extend_from_slice(&0_u16.to_le_bytes());
+        bytes.extend_from_slice(&entries_on_disk.to_le_bytes());
+        bytes.extend_from_slice(&total_entries.to_le_bytes());
+        bytes.extend_from_slice(&central_directory_bytes.to_le_bytes());
+        bytes.extend_from_slice(&central_directory_offset.to_le_bytes());
+        bytes.extend_from_slice(&comment_len.to_le_bytes());
+        bytes.resize(22 + usize::from(comment_len), 0_u8);
+        bytes
+    }
+
+    #[test]
+    fn rejects_zip64_locator_signature() {
+        let mut bytes = Vec::with_capacity(42);
+        bytes.extend_from_slice(&[0x50, 0x4b, 0x06, 0x07]);
+        bytes.extend_from_slice(&[0_u8; 16]);
+        bytes.extend_from_slice(&make_raw_eocd(0, 0, 0, 0, 0));
+        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)));
+    }
+
+    #[test]
+    fn rejects_zip64_locator_with_max_eocd_comment() {
+        let mut bytes = Vec::with_capacity(64 + 20 + 22 + usize::from(u16::MAX));
+        bytes.extend_from_slice(&[0_u8; 64]);
+        bytes.extend_from_slice(&[0x50, 0x4b, 0x06, 0x07]);
+        bytes.extend_from_slice(&[0_u8; 16]);
+        bytes.extend_from_slice(&make_raw_eocd(0, 0, 0, 0, u16::MAX));
+        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)));
+    }
+
+    #[test]
+    fn rejects_zip64_total_entries_sentinel() {
+        let bytes = make_raw_eocd(u16::MAX, u16::MAX, 0, 0, 0);
+        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)));
+    }
+
+    #[test]
+    fn rejects_zip64_central_directory_size_sentinel() {
+        let bytes = make_raw_eocd(0, 0, u32::MAX, 0, 0);
+        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)));
+    }
+
+    #[test]
+    fn rejects_zip64_central_directory_offset_sentinel() {
+        let bytes = make_raw_eocd(0, 0, 0, u32::MAX, 0);
+        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)));
+    }
+
 }

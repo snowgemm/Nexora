@@ -1059,9 +1059,9 @@ fn unix_time_ms() -> Result<i64, BackupError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BackupError, BackupLimits, BackupManifest, FORMAT_NAME, FORMAT_VERSION, MANIFEST_PATH,
-        ManifestFile, RestoreEntryDisposition, create_backup, plan_restore, restore_backup,
-        verify_backup,
+        ArchiveError, BackupError, BackupLimits, BackupManifest, FORMAT_NAME, FORMAT_VERSION,
+        MANIFEST_PATH, ManifestFile, RestoreEntryDisposition, create_backup, plan_restore,
+        restore_backup, verify_backup,
     };
     use std::fs;
     use std::io::Write;
@@ -1322,4 +1322,33 @@ mod tests {
             Err(BackupError::InvalidDestination)
         ));
     }
+
+    #[test]
+    fn rejects_zip64_archives_across_verify_plan_and_restore() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut locator_bytes = Vec::with_capacity(42);
+        locator_bytes.extend_from_slice(&[0x50, 0x4b, 0x06, 0x07]);
+        locator_bytes.extend_from_slice(&[0_u8; 16]);
+        locator_bytes.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
+        locator_bytes.extend_from_slice(&[0_u8; 18]);
+        let mut sentinel_bytes = Vec::with_capacity(22);
+        sentinel_bytes.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
+        sentinel_bytes.extend_from_slice(&[0_u8; 12]);
+        sentinel_bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+        sentinel_bytes.extend_from_slice(&0_u16.to_le_bytes());
+
+        for (name, bytes) in [("zip64-locator.zip", locator_bytes), ("zip64-sentinel.zip", sentinel_bytes)] {
+            let archive = temp.path().join(name);
+            fs::write(&archive, &bytes).unwrap();
+            let destination = temp.path().join(format!("restored-{name}"));
+            assert!(matches!(verify_backup(&archive, &BackupLimits::default()),
+                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))));
+            assert!(matches!(plan_restore(&archive, &destination, &BackupLimits::default()),
+                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))));
+            assert!(matches!(restore_backup(&archive, &destination, &BackupLimits::default()),
+                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))));
+            assert!(!destination.exists());
+        }
+    }
+
 }
