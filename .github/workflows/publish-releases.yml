@@ -19,7 +19,6 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -38,8 +37,10 @@ jobs:
           RUN_SHA="$(jq -r '.head_sha' <<< "$RUN_JSON")"
           RUN_CONCLUSION="$(jq -r '.conclusion' <<< "$RUN_JSON")"
           RUN_EVENT="$(jq -r '.event' <<< "$RUN_JSON")"
-          if [[ "$RUN_SHA" != "$TARGET_SHA" || "$RUN_CONCLUSION" != "success" || "$RUN_EVENT" != "push" ]]; then
-            echo "::error::The source Android workflow run does not match the publishing request."
+          RUN_REPOSITORY="$(jq -r '.head_repository.full_name // empty' <<< "$RUN_JSON")"
+          if [[ "$RUN_SHA" != "$TARGET_SHA" || "$RUN_CONCLUSION" != "success" || \
+                "$RUN_EVENT" != "push" || "$RUN_REPOSITORY" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::The source Android workflow run does not match the publishing request or belongs to another repository."
             exit 1
           fi
 
