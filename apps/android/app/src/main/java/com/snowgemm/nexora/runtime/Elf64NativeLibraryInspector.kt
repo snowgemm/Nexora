@@ -261,27 +261,30 @@ internal object Elf64NativeLibraryInspector {
     )
 
     /**
-     * Android's 16 KiB RELRO rule: a writable LOAD may continue after RELRO
-     * only when the RELRO end itself is 16 KiB aligned. Ending at the LOAD
-     * boundary is also valid because no writable data follows in that segment.
+     * Android's 16 KiB RELRO rule: an aligned RELRO end is compliant. If it is
+     * unaligned, RELRO must occupy the remainder of its writable LOAD segment
+     * so no writable data shares the page that the linker rounds read-only.
      */
     private fun is16KbRelroCompliant(
         loadSegments: List<ProgramHeader>,
         relroSegments: List<ProgramHeader>
     ): Boolean = relroSegments.all { relro ->
         val relroEnd = checkedAdd(relro.virtualAddress, relro.memorySize, "GNU_RELRO end")
-        val writableLoad = loadSegments.firstOrNull { load ->
-            load.flags and PF_W != 0L &&
-                relro.virtualAddress >= load.virtualAddress &&
-                relroEnd <= checkedAdd(load.virtualAddress, load.memorySize, "PT_LOAD end")
-        } ?: throw IOException("GNU_RELRO is not contained in a writable PT_LOAD segment.")
-
-        val writableLoadEnd = checkedAdd(
-            writableLoad.virtualAddress,
-            writableLoad.memorySize,
-            "writable PT_LOAD end"
-        )
-        relroEnd == writableLoadEnd || relroEnd % PAGE_SIZE_16_KB == 0L
+        if (relroEnd % PAGE_SIZE_16_KB == 0L) {
+            true
+        } else {
+            loadSegments.any { load ->
+                if (load.flags and PF_W == 0L || relro.virtualAddress < load.virtualAddress) {
+                    false
+                } else {
+                    relroEnd == checkedAdd(
+                        load.virtualAddress,
+                        load.memorySize,
+                        "writable PT_LOAD end"
+                    )
+                }
+            }
+        }
     }
 
     private fun checkedAdd(left: Long, right: Long, label: String): Long {
