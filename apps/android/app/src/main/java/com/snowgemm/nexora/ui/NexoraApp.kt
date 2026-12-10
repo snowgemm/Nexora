@@ -48,6 +48,7 @@ import com.snowgemm.nexora.runtime.BedrockRuntimeActivity
 import com.snowgemm.nexora.packages.ApkInstallPermissionRequiredException
 import com.snowgemm.nexora.packages.ApkInstallStatusContract
 import com.snowgemm.nexora.packages.ApkInstallUiResult
+import com.snowgemm.nexora.packages.BedrockAppLauncher
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
 import com.snowgemm.nexora.packages.BedrockWorldArchive
@@ -128,6 +129,7 @@ internal fun NexoraApp(
     var bedrockStatus by remember { mutableStateOf<BedrockInstallationStatus?>(null) }
     var isCheckingBedrock by remember { mutableStateOf(false) }
     var bedrockCheckError by remember { mutableStateOf<String?>(null) }
+    var bedrockLaunchError by remember { mutableStateOf<String?>(null) }
     var isInspectingBedrockSource by remember { mutableStateOf(false) }
     var bedrockSourceStatus by remember { mutableStateOf<String?>(null) }
     var bedrockSourceError by remember { mutableStateOf<String?>(null) }
@@ -608,6 +610,24 @@ internal fun NexoraApp(
         }
     }
 
+    fun launchBedrock() {
+        bedrockLaunchError = null
+        val launchIntent = BedrockAppLauncher.resolveLaunchIntent(activityContext.packageManager)
+        if (launchIntent == null) {
+            bedrockLaunchError = "Minecraft được phát hiện nhưng Android không cung cấp launcher activity cho gói này."
+            return
+        }
+        try {
+            activityContext.startActivity(launchIntent)
+        } catch (failure: android.content.ActivityNotFoundException) {
+            bedrockLaunchError = failure.message
+                ?: "Không tìm thấy màn hình khởi chạy Minecraft trên thiết bị."
+        } catch (failure: SecurityException) {
+            bedrockLaunchError = failure.message
+                ?: "Android chặn việc mở Minecraft. Hãy kiểm tra trạng thái ứng dụng."
+        }
+    }
+
     suspend fun refreshBedrockStatus() {
         isCheckingBedrock = true
         bedrockCheckError = null
@@ -784,6 +804,8 @@ internal fun NexoraApp(
                         isInspectingSource = isInspectingBedrockSource,
                         sourceStatus = bedrockSourceStatus,
                         sourceError = bedrockSourceError,
+                        launchError = bedrockLaunchError,
+                        onLaunchMinecraft = ::launchBedrock,
                         onInspectSource = ::inspectBedrockSource,
                         onCheckAgain = { scope.launch { refreshBedrockStatus() } }
                     )

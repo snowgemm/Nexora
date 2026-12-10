@@ -40,6 +40,8 @@ internal fun BedrockCard(
     isInspectingSource: Boolean,
     sourceStatus: String?,
     sourceError: String?,
+    launchError: String?,
+    onLaunchMinecraft: () -> Unit,
     onInspectSource: () -> Unit,
     onCheckAgain: () -> Unit
 ) {
@@ -85,17 +87,24 @@ internal fun BedrockCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
-                    onClick = {},
-                    enabled = false,
+                    onClick = onLaunchMinecraft,
+                    enabled = !isChecking && !isBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Play in Nexora")
+                    Text("Play Minecraft")
                 }
                 Text(
-                    text = "The in-process Bedrock runtime is not ready yet. When enabled, Play will start Minecraft inside Nexora and will not open the separate Minecraft app.",
+                    text = "Opens the installed Minecraft app. The game runs separately; Nexora's in-process Bedrock runtime is still under development.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (launchError != null) {
+                    Text(
+                        text = launchError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 if (isInspectingSource) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -117,6 +126,13 @@ internal fun BedrockCard(
                         Text("Inspect installed source (no copy)")
                     }
                 }
+            }
+            if (status == BedrockInstallationStatus.NotDetected) {
+                Text(
+                    text = "Install Minecraft Bedrock on this Android profile first. Nexora can launch the installed game; it does not include or download the game itself.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             if (error != null) {
                 Text(
