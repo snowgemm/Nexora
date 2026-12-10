@@ -96,7 +96,7 @@ internal fun UpdateSettingsCard(
             downloadedBytes = downloadedApk?.length() ?: 0L
             downloadProgress = if (found != null && downloadedApk != null) 1f else 0f
             if (found != null) {
-                message = "Có bản cập nhật · \${found.versionName}"
+                message = "Có bản cập nhật · ${found.versionName}"
                 showDialog = true
             } else {
                 downloadedApk = null
@@ -104,7 +104,7 @@ internal fun UpdateSettingsCard(
                 message = if (channel == UpdateChannel.STABLE && BuildConfig.FLAVOR == "nightly") {
                     "Bản Stable hiện tại cũ hơn bản đang cài. Đợi bản Stable mới hơn để chuyển kênh."
                 } else {
-                    "Đã là phiên bản mới nhất trên kênh \${channel.label}."
+                    "Đã là phiên bản mới nhất trên kênh ${channel.label}."
                 }
                 if (checkRequest > 0) Toast.makeText(activityContext, message, Toast.LENGTH_SHORT).show()
             }
@@ -126,7 +126,7 @@ internal fun UpdateSettingsCard(
             activityContext.startActivity(
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:\${activityContext.packageName}")
+                    Uri.parse("package:${activityContext.packageName}")
                 )
             )
             error = "Cho phép Nexora cài ứng dụng trong Android Settings, sau đó quay lại và nhấn Cài đặt."
@@ -210,7 +210,7 @@ internal fun UpdateSettingsCard(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("Cập nhật ứng dụng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "v\${BuildConfig.VERSION_NAME} · build \${BuildConfig.VERSION_CODE}",
+                            "v${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -292,13 +292,13 @@ internal fun UpdateSettingsCard(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "\${pending.versionName} · build \${pending.versionCode}",
+                        "${pending.versionName} · build ${pending.versionCode}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        "\${pending.channel.label} · \${pending.fileName}",
+                        "${pending.channel.label} · ${pending.fileName}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -316,16 +316,16 @@ internal fun UpdateSettingsCard(
                         )
                         Text(
                             if (isDownloading) {
-                                "Đã tải \${formatUpdateBytes(downloadedBytes)} / \${formatUpdateBytes(pending.sizeBytes)}"
+                                "Đã tải ${formatUpdateBytes(downloadedBytes)} / ${formatUpdateBytes(pending.sizeBytes)}"
                             } else {
-                                "Đã tải xong · \${formatUpdateBytes(pending.sizeBytes)}"
+                                "Đã tải xong · ${formatUpdateBytes(pending.sizeBytes)}"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Text(
-                        "SHA-256: \${pending.sha256}",
+                        "SHA-256: ${pending.sha256}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -362,7 +362,7 @@ internal fun UpdateSettingsCard(
 }
 
 private fun formatUpdateBytes(bytes: Long): String {
-    if (bytes < 1024L) return "\${bytes} B"
+    if (bytes < 1024L) return "${bytes} B"
     val units = listOf("KB", "MB", "GB")
     var value = bytes.toDouble()
     var unit = "B"

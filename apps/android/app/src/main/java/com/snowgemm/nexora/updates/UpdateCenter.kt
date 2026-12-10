@@ -137,7 +137,7 @@ class UpdateCenter(private val context: Context) {
         update: AppUpdate,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): File = withContext(Dispatchers.IO) {
-        val expectedName = "Nexora-\${update.channel.label}-\${Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "x86_64" } ?: throw IOException("Unsupported device ABI.")}.apk"
+        val expectedName = "Nexora-${update.channel.label}-${Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "x86_64" } ?: throw IOException("Unsupported device ABI.")}.apk"
         if (update.fileName != expectedName ||
             update.sizeBytes !in 1L..MAX_APK_BYTES ||
             !update.sha256.matches(SHA256_PATTERN)
@@ -155,10 +155,10 @@ class UpdateCenter(private val context: Context) {
             throw IOException("Nexora could not prepare private update storage.")
         }
         val destination = File(directory, update.fileName)
-        val partial = File(directory, "\${update.fileName}.part")
+        val partial = File(directory, "${update.fileName}.part")
         val connection = openConnection(update.downloadUrl)
         try {
-            val contentLength = connection.contentLengthLong
+            val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
             if (contentLength > 0L && contentLength != update.sizeBytes) {
                 throw IOException("The APK size does not match the published update manifest.")
             }
