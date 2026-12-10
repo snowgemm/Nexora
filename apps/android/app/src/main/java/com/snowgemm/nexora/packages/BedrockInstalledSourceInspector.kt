@@ -65,6 +65,15 @@ internal data class BedrockSourceInspection(
                 "Google Play installer metadata: not confirmed"
             }
         )
+        appendLine("Installed package signer SHA-256 (Android-reported):")
+        if (currentSignerSha256.isEmpty()) {
+            appendLine("  unavailable")
+        } else {
+            currentSignerSha256.sorted().forEach { appendLine("  " + it) }
+        }
+        appendLine(
+            "Signer fingerprint is diagnostic metadata only; it is not independently matched to a trusted Mojang publisher certificate."
+        )
         appendLine("Installer metadata does not verify purchase or game entitlement.")
         appendLine("Additional APK storage used by Nexora: 0 bytes (no copy or download)")
         appendLine(
