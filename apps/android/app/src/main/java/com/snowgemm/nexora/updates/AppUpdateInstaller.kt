@@ -10,7 +10,6 @@ import android.os.Build
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
-import java.security.MessageDigest
 import com.snowgemm.nexora.packages.ApkInstallContentTransfer
 import com.snowgemm.nexora.packages.ApkInstallPermissionRequiredException
 import com.snowgemm.nexora.packages.ApkInstallStatusContract
@@ -149,9 +148,7 @@ internal class AppUpdateInstaller(context: Context) {
             info.signatures.orEmpty().toList()
         }
         return signatures.mapTo(LinkedHashSet()) { signature ->
-            MessageDigest.getInstance("SHA-256")
-                .digest(signature.toByteArray())
-                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+            com.snowgemm.nexora.packages.CertificateFingerprint.sha256(signature.toByteArray())
         }
     }
 }
