@@ -9,19 +9,23 @@ import android.os.Build
  * Minecraft Bedrock package. The game remains in its own Android task and process.
  */
 internal object BedrockAppLauncher {
-    fun resolveLaunchIntent(packageManager: PackageManager): Intent? {
-        val intent = packageManager.getLaunchIntentForPackage(
-            BedrockInstallationDetector.PACKAGE_NAME
-        ) ?: return null
+    fun resolveLaunchIntent(packageManager: PackageManager): Intent? =
+        resolveLaunchIntent(packageManager, BedrockInstallationDetector.PACKAGE_NAME)
+
+    internal fun resolveLaunchIntent(
+        packageManager: PackageManager,
+        targetPackageName: String
+    ): Intent? {
+        val intent = packageManager.getLaunchIntentForPackage(targetPackageName) ?: return null
 
         val activityInfo = resolveActivityInfo(packageManager, intent) ?: return null
         val decision = BedrockLaunchPolicy.evaluate(
-            expectedPackageName = BedrockInstallationDetector.PACKAGE_NAME,
+            expectedPackageName = targetPackageName,
             candidate = BedrockLaunchCandidate(
                 packageName = activityInfo.packageName,
                 className = activityInfo.name,
                 exported = activityInfo.exported,
-                enabled = activityInfo.enabled && activityInfo.applicationInfo.enabled
+                enabled = activityInfo.enabled && activityInfo.applicationInfo?.enabled == true
             )
         )
         if (decision !is BedrockLaunchDecision.Launchable) return null
@@ -36,9 +40,9 @@ internal object BedrockAppLauncher {
     ) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         packageManager.resolveActivity(
             intent,
-            PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+            PackageManager.ResolveInfoFlags.of(0L)
         )?.activityInfo
     } else {
-        packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+        packageManager.resolveActivity(intent, 0)?.activityInfo
     }
 }
