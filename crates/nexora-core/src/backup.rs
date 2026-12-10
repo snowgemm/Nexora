@@ -1337,18 +1337,26 @@ mod tests {
         sentinel_bytes.extend_from_slice(&u32::MAX.to_le_bytes());
         sentinel_bytes.extend_from_slice(&0_u16.to_le_bytes());
 
-        for (name, bytes) in [("zip64-locator.zip", locator_bytes), ("zip64-sentinel.zip", sentinel_bytes)] {
+        for (name, bytes) in [
+            ("zip64-locator.zip", locator_bytes),
+            ("zip64-sentinel.zip", sentinel_bytes),
+        ] {
             let archive = temp.path().join(name);
             fs::write(&archive, &bytes).unwrap();
             let destination = temp.path().join(format!("restored-{name}"));
-            assert!(matches!(verify_backup(&archive, &BackupLimits::default()),
-                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))));
-            assert!(matches!(plan_restore(&archive, &destination, &BackupLimits::default()),
-                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))));
-            assert!(matches!(restore_backup(&archive, &destination, &BackupLimits::default()),
-                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))));
+            assert!(matches!(
+                verify_backup(&archive, &BackupLimits::default()),
+                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))
+            ));
+            assert!(matches!(
+                plan_restore(&archive, &destination, &BackupLimits::default()),
+                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))
+            ));
+            assert!(matches!(
+                restore_backup(&archive, &destination, &BackupLimits::default()),
+                Err(BackupError::Archive(ArchiveError::UnsupportedZip64))
+            ));
             assert!(!destination.exists());
         }
     }
-
 }

@@ -843,8 +843,13 @@ mod tests {
         ));
     }
 
-    fn make_raw_eocd(entries_on_disk: u16, total_entries: u16, central_directory_bytes: u32,
-        central_directory_offset: u32, comment_len: u16) -> Vec<u8> {
+    fn make_raw_eocd(
+        entries_on_disk: u16,
+        total_entries: u16,
+        central_directory_bytes: u32,
+        central_directory_offset: u32,
+        comment_len: u16,
+    ) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(22 + usize::from(comment_len));
         bytes.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
         bytes.extend_from_slice(&0_u16.to_le_bytes());
@@ -864,8 +869,10 @@ mod tests {
         bytes.extend_from_slice(&[0x50, 0x4b, 0x06, 0x07]);
         bytes.extend_from_slice(&[0_u8; 16]);
         bytes.extend_from_slice(&make_raw_eocd(0, 0, 0, 0, 0));
-        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
-            Err(ArchiveError::UnsupportedZip64)));
+        assert!(matches!(
+            inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)
+        ));
     }
 
     #[test]
@@ -875,29 +882,36 @@ mod tests {
         bytes.extend_from_slice(&[0x50, 0x4b, 0x06, 0x07]);
         bytes.extend_from_slice(&[0_u8; 16]);
         bytes.extend_from_slice(&make_raw_eocd(0, 0, 0, 0, u16::MAX));
-        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
-            Err(ArchiveError::UnsupportedZip64)));
+        assert!(matches!(
+            inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)
+        ));
     }
 
     #[test]
     fn rejects_zip64_total_entries_sentinel() {
         let bytes = make_raw_eocd(u16::MAX, u16::MAX, 0, 0, 0);
-        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
-            Err(ArchiveError::UnsupportedZip64)));
+        assert!(matches!(
+            inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)
+        ));
     }
 
     #[test]
     fn rejects_zip64_central_directory_size_sentinel() {
         let bytes = make_raw_eocd(0, 0, u32::MAX, 0, 0);
-        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
-            Err(ArchiveError::UnsupportedZip64)));
+        assert!(matches!(
+            inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)
+        ));
     }
 
     #[test]
     fn rejects_zip64_central_directory_offset_sentinel() {
         let bytes = make_raw_eocd(0, 0, 0, u32::MAX, 0);
-        assert!(matches!(inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
-            Err(ArchiveError::UnsupportedZip64)));
+        assert!(matches!(
+            inspect_zip(Cursor::new(bytes), &ArchiveLimits::default()),
+            Err(ArchiveError::UnsupportedZip64)
+        ));
     }
-
 }
