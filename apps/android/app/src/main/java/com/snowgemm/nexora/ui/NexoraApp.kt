@@ -614,23 +614,24 @@ internal fun NexoraApp(
         bedrockLaunchError = null
         val launchIntent = BedrockAppLauncher.resolveLaunchIntent(activityContext.packageManager)
         if (launchIntent == null) {
-            bedrockLaunchError = "Minecraft được phát hiện nhưng Android không cung cấp launcher activity cho gói này."
+            bedrockLaunchError = "Minecraft is installed, but Android did not provide an enabled, exported launcher activity."
             return
         }
         try {
             activityContext.startActivity(launchIntent)
         } catch (failure: android.content.ActivityNotFoundException) {
             bedrockLaunchError = failure.message
-                ?: "Không tìm thấy màn hình khởi chạy Minecraft trên thiết bị."
+                ?: "Android could not find Minecraft's launcher activity."
         } catch (failure: SecurityException) {
             bedrockLaunchError = failure.message
-                ?: "Android chặn việc mở Minecraft. Hãy kiểm tra trạng thái ứng dụng."
+                ?: "Android blocked the request to open Minecraft."
         }
     }
 
     suspend fun refreshBedrockStatus() {
         isCheckingBedrock = true
         bedrockCheckError = null
+        bedrockLaunchError = null
         try {
             bedrockStatus = withContext(Dispatchers.IO) {
                 operations.detectBedrockInstallation()

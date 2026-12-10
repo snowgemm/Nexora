@@ -1,6 +1,8 @@
 package com.snowgemm.nexora.packages
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -16,7 +18,15 @@ class BedrockAppLauncherTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val packageManager = context.packageManager
         val installed = runCatching {
-            packageManager.getApplicationInfo(BedrockInstallationDetector.PACKAGE_NAME, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getApplicationInfo(
+                    BedrockInstallationDetector.PACKAGE_NAME,
+                    PackageManager.ApplicationInfoFlags.of(0L)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getApplicationInfo(BedrockInstallationDetector.PACKAGE_NAME, 0)
+            }
         }.isSuccess
 
         val launchIntent = BedrockAppLauncher.resolveLaunchIntent(packageManager)

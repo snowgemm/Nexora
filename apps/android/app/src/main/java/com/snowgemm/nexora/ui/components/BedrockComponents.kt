@@ -88,7 +88,7 @@ internal fun BedrockCard(
                 )
                 Button(
                     onClick = onLaunchMinecraft,
-                    enabled = !isChecking && !isBusy,
+                    enabled = !isChecking && !isBusy && !isInspectingSource,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Play Minecraft")
