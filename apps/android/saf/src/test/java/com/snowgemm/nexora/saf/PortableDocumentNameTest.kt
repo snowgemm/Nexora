@@ -10,10 +10,20 @@ class PortableDocumentNameTest {
         assertEquals("My World", PortableDocumentName.validateSegment("My World"))
         assertEquals("level.dat", PortableDocumentName.validateSegment("level.dat"))
         assertEquals("世界", PortableDocumentName.validateSegment("世界"))
+        assertEquals("world-🌍", PortableDocumentName.validateSegment("world-🌍"))
         assertEquals(
             "worlds/My World/level.dat",
             PortableDocumentName.validateRelativePath(listOf("worlds", "My World", "level.dat"))
         )
+    }
+
+    @Test
+    fun rejectsUnpairedUtf16Surrogates() {
+        val unpairedHigh = charArrayOf('w', 0xD800.toChar()).concatToString()
+        val unpairedLow = charArrayOf('w', 0xDC00.toChar()).concatToString()
+
+        expectInvalid { PortableDocumentName.validateSegment(unpairedHigh) }
+        expectInvalid { PortableDocumentName.validateSegment(unpairedLow) }
     }
 
     @Test
