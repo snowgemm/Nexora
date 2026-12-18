@@ -1,5 +1,7 @@
 # Nexora Roadmap
 
+**Public status dashboard:** [Nexora Roadmap & Project Status](../website/roadmap.html). This page is the reader-friendly overview; this document remains the detailed engineering checklist.
+
 This roadmap is staged to reduce platform risk. Items are goals until implemented and tested.
 
 ## Phase 0 — Repository foundation
