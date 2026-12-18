@@ -1,5 +1,6 @@
 package com.snowgemm.nexora
 
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -61,6 +62,18 @@ class SafCreatedDocumentCleanupTest {
             gatewayOwnsCleanup = false
         ) {
             false
+        }
+
+        assertFalse(deleted)
+    }
+
+    @Test
+    fun reportsIncompleteCleanupWhenProviderThrows() {
+        val deleted = SafCreatedDocumentCleanup.deleteIfNeeded(
+            exportAttempted = false,
+            gatewayOwnsCleanup = false
+        ) {
+            throw IOException("provider unavailable")
         }
 
         assertFalse(deleted)
