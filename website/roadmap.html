@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1420">
+  <meta name="description" content="Follow Nexora's public development roadmap, current priorities, completed work, and upcoming milestones.">
+  <link rel="icon" href="assets/nexora-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <title>Roadmap & Project Status — Nexora</title>
+  <style>
+    .roadmap-hero{padding:76px 0 48px}.roadmap-hero h1{font-size:clamp(42px,7vw,76px);line-height:1.04;letter-spacing:-.055em;margin:12px 0 18px}.roadmap-hero h1 span{color:var(--blue)}.roadmap-hero p{max-width:720px;color:var(--muted);font-size:16px}
+    .status-banner{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:center;padding:24px;border:1px solid var(--line-strong);background:var(--bg-raised);margin:28px 0 54px}.status-banner h2{font-size:20px;margin:4px 0}.status-banner p{margin:0;color:var(--muted);max-width:720px}.status-pill,.phase-state{display:inline-flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--line);color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}.status-pill:before{content:"";width:7px;height:7px;background:var(--gold);border-radius:50%}
+    .roadmap-intro{display:flex;justify-content:space-between;align-items:end;gap:24px;margin-bottom:20px}.roadmap-intro h2{font-size:clamp(28px,4vw,42px);margin:0}.roadmap-intro p{max-width:460px;color:var(--muted);margin:0}
+    .phase-list{display:grid;gap:12px;margin-bottom:70px}.phase-card{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:20px;align-items:start;padding:24px;border:1px solid var(--line);background:var(--bg-raised)}.phase-number{font-size:12px;font-weight:850;letter-spacing:.12em;color:var(--blue);padding-top:4px}.phase-card h3{margin:0 0 6px;font-size:20px}.phase-card p{margin:0;color:var(--muted);max-width:760px}.phase-card ul{display:flex;flex-wrap:wrap;gap:8px 22px;margin:14px 0 0;padding-left:18px;color:var(--muted);font-size:13px}.phase-card li{padding-left:2px}.phase-state.complete{border-color:#426b5a;color:#a6d9b8}.phase-state.active{border-color:#526b89;color:#a9cbf2}.phase-state.validation{border-color:#806b43;color:#e8c77f}.phase-state.planned{color:var(--subtle)}
+    .status-key{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 28px}.status-key span{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:6px 9px}.next-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:72px}.next-step{padding:20px;border:1px solid var(--line);background:var(--panel)}.next-step b{display:block;margin-bottom:8px}.next-step p{margin:0;color:var(--muted);font-size:13px}.roadmap-footer-note{padding:18px 20px;border-left:3px solid var(--gold);background:var(--bg-raised);color:var(--muted);margin:0 0 64px;font-size:13px}
+    .roadmap-nav-active{color:var(--blue)!important}
+    @media(max-width:700px){.roadmap-hero{padding-top:54px}.status-banner{grid-template-columns:1fr}.phase-card{grid-template-columns:1fr;gap:8px;padding:19px}.phase-state{justify-self:start}.roadmap-intro{display:block}.roadmap-intro p{margin-top:12px}.next-steps{grid-template-columns:1fr}.status-pill{justify-self:start}}
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html" aria-label="Nexora home"><img src="assets/nexora-mark.svg" width="36" height="36" alt=""><span>NEXORA</span><small>LAUNCHER PROJECT</small></a>
+      <nav class="site-nav" aria-label="Primary navigation">
+        <a href="index.html#features">Features</a><a href="index.html#downloads">Downloads</a><a class="roadmap-nav-active" href="roadmap.html" aria-current="page">Roadmap</a><a href="https://github.com/snowgemm/Nexora" target="_blank" rel="noopener noreferrer">Source <span aria-hidden="true">↗</span></a>
+      </nav>
+      <div class="header-actions"><a class="header-download" href="index.html#downloads">Get Nexora <span aria-hidden="true">↓</span></a></div>
+    </div>
+  </header>
+  <main id="main-content" class="section-wrap">
+    <section class="roadmap-hero">
+      <p class="eyebrow">PUBLIC DEVELOPMENT TRACKER / 2026</p>
+      <h1>Roadmap &<br><span>project status.</span></h1>
+      <p>See what Nexora is building, what has already landed, and what still needs proof on real devices. This roadmap describes direction and current work—not guaranteed release dates.</p>
+    </section>
+    <section class="status-banner" aria-labelledby="current-focus">
+      <div><p class="eyebrow">CURRENT PROJECT FOCUS</p><h2 id="current-focus">Android Bedrock runtime validation</h2><p>The Android app already contains world, backup, restore and package-management foundations. The key launcher milestone is proving a licensed Bedrock runtime hosted by Nexora on a physical ARM64 device. That has not yet been marked complete.</p></div>
+      <span class="status-pill">Pre-alpha · Active development</span>
+    </section>
+    <section aria-labelledby="milestones-title">
+      <div class="roadmap-intro"><div><p class="eyebrow">MILESTONES</p><h2 id="milestones-title">The development path</h2></div><p>Milestones are ordered by dependency and platform risk. Later features depend on the earlier foundations being verified.</p></div>
+      <div class="status-key" aria-label="Status legend"><span>Completed — implemented and checked</span><span>In progress — active implementation</span><span>Validation — needs device or integration proof</span><span>Planned — not yet implemented</span></div>
+      <div class="phase-list">
+        <article class="phase-card"><span class="phase-number">P0</span><div><h3>Repository foundation</h3><p>Project identity, licensing, architecture boundaries, research records and repository conventions.</p><ul><li>Project identity and MIT license</li><li>Architecture and platform scope documented</li><li>Research and source boundaries recorded</li></ul></div><span class="phase-state complete">Completed</span></article>
+        <article class="phase-card"><span class="phase-number">P1</span><div><h3>Technical validation</h3><p>Resolve Android storage, package, runtime and Windows integration assumptions before committing to platform-specific designs.</p><ul><li>Source and license review completed</li><li>Real-device SAF and package workflow tests remain</li><li>Bedrock in-process feasibility remains unverified</li></ul></div><span class="phase-state validation">Validation needed</span></article>
+        <article class="phase-card"><span class="phase-number">P2</span><div><h3>Shared Core foundation</h3><p>Build reusable Rust operations with typed models, safe archive handling, persistence, backup verification and recoverable restore workflows.</p><ul><li>Rust core and SQLite schema</li><li>Archive validation and staged extraction</li><li>Progress, cancellation, backup and restore APIs</li><li>Platform integration tests remain</li></ul></div><span class="phase-state active">In progress</span></article>
+        <article class="phase-card"><span class="phase-number">P3</span><div><h3>Android Bedrock management & launcher</h3><p>Deliver useful Bedrock tools first, then prove the Nexora-hosted game runtime and connect it to isolated instance data.</p><ul><li>Compose app, SAF access and world import/export</li><li>Backup, verification and restore flows</li><li>APK inspection and Android PackageInstaller hand-off</li><li>Physical ARM64 runtime, input and lifecycle validation</li><li>Per-instance worlds and pack integration</li></ul></div><span class="phase-state active">Primary workstream</span></article>
+        <article class="phase-card"><span class="phase-number">P4</span><div><h3>Desktop foundation</h3><p>Extend the shared Core through the Tauri 2 desktop shell and verify supported Windows Bedrock integration.</p><ul><li>Tauri shell and Core backup/restore bridge</li><li>Installation registry UI and Windows discovery</li><li>Licensed game launch verification</li></ul></div><span class="phase-state planned">Partially implemented</span></article>
+        <article class="phase-card"><span class="phase-number">P5</span><div><h3>Java Edition</h3><p>Add a reproducible Java workflow with official version metadata, supported authentication, runtime preparation and loader integrations.</p><ul><li>Version and instance management</li><li>Java runtime and authentication</li><li>Fabric / Forge / NeoForge integrations</li><li>Per-instance mods and resource packs</li></ul></div><span class="phase-state planned">Planned</span></article>
+        <article class="phase-card"><span class="phase-number">P6</span><div><h3>Quality & release readiness</h3><p>Make releases dependable, secure, accessible and diagnosable across supported devices.</p><ul><li>Security, dependency and license audits</li><li>Performance and accessibility checks</li><li>Reproducible builds and checksums</li><li>Troubleshooting and recovery documentation</li></ul></div><span class="phase-state active">Ongoing</span></article>
+        <article class="phase-card"><span class="phase-number">P7</span><div><h3>Launcher ecosystem</h3><p>Expand the product around player libraries and safe, compatible content workflows.</p><ul><li>Pack and add-on management</li><li>Shader compatibility and native mod research</li><li>Stable / Nightly release experience</li><li>Optional backup and sync improvements</li></ul></div><span class="phase-state active">In progress</span></article>
+      </div>
+    </section>
+    <section aria-labelledby="next-title">
+      <div class="roadmap-intro"><div><p class="eyebrow">NEAR-TERM PRIORITIES</p><h2 id="next-title">What comes next</h2></div><p>These are the concrete gates that move Nexora closer to being a real launcher rather than only a management toolkit.</p></div>
+      <div class="next-steps">
+        <article class="next-step"><b>01 / Validate on device</b><p>Run SAF, JNI and package workflows on supported Android versions and a physical ARM64 device.</p></article>
+        <article class="next-step"><b>02 / Prove the runtime</b><p>Validate a licensed Bedrock build inside a Nexora-owned Activity, including rendering, controls and lifecycle.</p></article>
+        <article class="next-step"><b>03 / Connect instances</b><p>Route game data to Nexora-managed instance storage and verify world isolation, backup and restore.</p></article>
+      </div>
+    </section>
+    <p class="roadmap-footer-note">Status policy: a feature is only called complete when its implementation and relevant checks exist. Build success or an emulator prototype does not substitute for physical-device validation. Dates are intentionally omitted until milestones have reliable estimates.</p>
+  </main>
+  <footer class="site-footer"><div class="section-wrap footer-inner"><a class="brand footer-brand" href="index.html"><img src="assets/nexora-mark.svg" width="30" height="30" alt=""><span>NEXORA</span></a><span class="footer-tagline">One launcher. Every world.</span><div class="footer-links"><a href="https://github.com/snowgemm/Nexora">GitHub</a><a href="https://github.com/snowgemm/Nexora/releases">Releases</a><a href="https://github.com/snowgemm/Nexora/blob/main/docs/roadmap.md">Full technical roadmap</a></div><span class="copyright">© 2026 Nexora contributors</span></div></footer>
+</body>
+</html>
