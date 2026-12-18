@@ -61,6 +61,7 @@ import com.snowgemm.nexora.saf.CreateDocumentRequest
 import com.snowgemm.nexora.saf.PickDocumentContract
 import com.snowgemm.nexora.saf.PickDocumentsContract
 import com.snowgemm.nexora.saf.PickTreeContract
+import com.snowgemm.nexora.saf.SafDocumentGateway
 import com.snowgemm.nexora.saf.SafPersistedGrant
 import com.snowgemm.nexora.saf.SafPickerSelection
 import com.snowgemm.nexora.saf.SafTreeGateway
@@ -201,6 +202,20 @@ internal fun NexoraApp(
         return true
     }
 
+    fun discardUnstartedExport(
+        selection: SafPickerSelection,
+        reportCleanupFailure: () -> Unit
+    ) {
+        scope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                runCatching {
+                    SafDocumentGateway(context).deleteUnstartedExportDocument(selection)
+                }.getOrDefault(false)
+            }
+            if (!deleted) reportCleanupFailure()
+        }
+    }
+
     val folderPicker = rememberLauncherForActivityResult(PickTreeContract()) { selection ->
         if (selection != null) {
             scope.launch {
@@ -316,6 +331,9 @@ internal fun NexoraApp(
             val saved = readGrant(context)
             if (saved == null) {
                 operationError = "Choose a source folder before creating a backup."
+                discardUnstartedExport(destination) {
+                    operationError = "The backup could not start; an empty destination file may remain."
+                }
             } else {
                 val sourceGrant = SafPersistedGrant(saved.first, saved.second, isTree = true)
                 val started = startOperation("Preparing backup…") { onStatus, cancellationSignal ->
@@ -329,7 +347,12 @@ internal fun NexoraApp(
                         cancellationSignal = cancellationSignal
                     )
                 }
-                if (!started) operationError = "Another operation is already running."
+                if (!started) {
+                    operationError = "Another operation is already running."
+                    discardUnstartedExport(destination) {
+                        operationError = "The backup could not start; an empty destination file may remain."
+                    }
+                }
             }
         }
     }
@@ -553,10 +576,18 @@ internal fun NexoraApp(
     val worldExportPicker = rememberLauncherForActivityResult(CreateDocumentContract()) { destination ->
         val world = pendingWorldExport
         pendingWorldExport = null
-        if (destination != null && world != null) {
+        if (destination != null && world == null) {
+            worldsFolderError = "The world selection expired; choose the world again to export it."
+            discardUnstartedExport(destination) {
+                worldsFolderError = "The world selection expired; an empty destination file may remain."
+            }
+        } else if (destination != null && world != null) {
             val saved = readWorldsGrant(context)
             if (saved == null) {
                 worldsFolderError = "The Minecraft worlds folder is no longer connected."
+                discardUnstartedExport(destination) {
+                    worldsFolderError = "The worlds folder is unavailable; an empty destination file may remain."
+                }
             } else {
                 val worldsGrant = SafPersistedGrant(
                     uriString = saved.first,
@@ -572,7 +603,12 @@ internal fun NexoraApp(
                         cancellationSignal = cancellationSignal
                     )
                 }
-                if (!started) operationError = "Another operation is already running."
+                if (!started) {
+                    operationError = "Another operation is already running."
+                    discardUnstartedExport(destination) {
+                        worldsFolderError = "The export could not start; an empty destination file may remain."
+                    }
+                }
             }
         }
     }
