@@ -152,6 +152,22 @@ class SafDocumentGateway(context: Context) {
         }
     }
 
+    /**
+     * Removes the empty document created by ACTION_CREATE_DOCUMENT when an
+     * operation fails before exportFileToDocument takes ownership of cleanup.
+     */
+    fun deleteUnstartedExportDocument(selection: SafPickerSelection): Boolean {
+        requireDocumentUri(selection.uri)
+        require((selection.grantFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+            "The document picker did not grant write access"
+        }
+        return try {
+            DocumentsContract.deleteDocument(resolver, selection.uri)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun isVirtualDocument(uri: Uri): Boolean {
         val cursor = resolver.query(
             uri,
