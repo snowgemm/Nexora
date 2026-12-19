@@ -14,17 +14,25 @@ import java.util.UUID
 class SafDocumentGatewayInstrumentedTest {
     @Test
     fun deletesAnUnstartedCreateDocumentOutput() {
-        val context = InstrumentationRegistry.getInstrumentation().context
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val providerContext = instrumentation.context
+        val appContext = instrumentation.targetContext
         val documentId = UUID.randomUUID().toString()
-        SafCleanupTestProvider.addDocument(context, documentId)
+        SafCleanupTestProvider.addDocument(providerContext, documentId)
+        val documentUri = DocumentsContract.buildDocumentUri(AUTHORITY, documentId)
+        providerContext.grantUriPermission(
+            appContext.packageName,
+            documentUri,
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
         val selection = SafPickerSelection(
-            uri = DocumentsContract.buildDocumentUri(AUTHORITY, documentId),
+            uri = documentUri,
             grantFlags = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
 
-        assertTrue(SafCleanupTestProvider.containsDocument(context, documentId))
-        assertTrue(SafDocumentGateway(context).deleteUnstartedExportDocument(selection))
-        assertFalse(SafCleanupTestProvider.containsDocument(context, documentId))
+        assertTrue(SafCleanupTestProvider.containsDocument(providerContext, documentId))
+        assertTrue(SafDocumentGateway(appContext).deleteUnstartedExportDocument(selection))
+        assertFalse(SafCleanupTestProvider.containsDocument(providerContext, documentId))
     }
 
     private companion object {

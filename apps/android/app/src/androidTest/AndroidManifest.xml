@@ -3,6 +3,8 @@
         <provider
             android:name="com.snowgemm.nexora.saf.SafCleanupTestProvider"
             android:authorities="com.snowgemm.nexora.test.saf"
-            android:exported="true" />
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS" />
     </application>
 </manifest>
