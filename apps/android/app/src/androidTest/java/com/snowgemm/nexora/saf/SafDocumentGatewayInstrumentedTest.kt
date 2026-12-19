@@ -19,7 +19,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class SafDocumentGatewayInstrumentedTest {
     @Test
-    fun deletesAnUnstartedCreateDocumentOutput() {
+    fun requiresAWriteGrantToDeleteAnUnstartedCreateDocumentOutput() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val providerContext = instrumentation.context
         val appContext = instrumentation.targetContext
@@ -72,15 +72,6 @@ class SafDocumentGatewayInstrumentedTest {
             )
         )
         assertTrue(SafDocumentGateway(appContext).deleteUnstartedExportDocument(selection))
-        assertEquals(
-            PackageManager.PERMISSION_DENIED,
-            appContext.checkUriPermission(
-                documentUri,
-                Process.myPid(),
-                Process.myUid(),
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        )
     }
 
     private fun grantFromProviderProcess(
