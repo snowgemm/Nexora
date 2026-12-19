@@ -1,8 +1,11 @@
 package com.snowgemm.nexora.saf
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Process
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,8 +30,9 @@ class SafDocumentGatewayInstrumentedTest {
             grantFlags = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
 
-        providerContext.grantUriPermission(
-            appContext.packageName,
+        grantFromProviderProcess(
+            providerContext,
+            appContext,
             documentUri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION
         )
@@ -52,8 +56,9 @@ class SafDocumentGatewayInstrumentedTest {
             )
         )
 
-        providerContext.grantUriPermission(
-            appContext.packageName,
+        grantFromProviderProcess(
+            providerContext,
+            appContext,
             documentUri,
             Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
@@ -76,6 +81,36 @@ class SafDocumentGatewayInstrumentedTest {
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
         )
+    }
+
+    private fun grantFromProviderProcess(
+        providerContext: Context,
+        appContext: Context,
+        documentUri: Uri,
+        grantFlags: Int
+    ) {
+        providerContext.startActivity(
+            Intent(providerContext, SafUriGrantActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(SafUriGrantActivity.EXTRA_TARGET_PACKAGE, appContext.packageName)
+                putExtra(SafUriGrantActivity.EXTRA_DOCUMENT_URI, documentUri.toString())
+                putExtra(SafUriGrantActivity.EXTRA_GRANT_FLAGS, grantFlags)
+            }
+        )
+
+        val deadline = SystemClock.elapsedRealtime() + 5_000
+        while (appContext.checkUriPermission(
+                documentUri,
+                Process.myPid(),
+                Process.myUid(),
+                grantFlags
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            check(SystemClock.elapsedRealtime() < deadline) {
+                "Provider process did not grant URI access to the app"
+            }
+            SystemClock.sleep(50)
+        }
     }
 
     private companion object {
