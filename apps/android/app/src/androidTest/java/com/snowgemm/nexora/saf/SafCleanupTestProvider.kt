@@ -31,5 +31,6 @@ class SafCleanupTestProvider : DocumentsProvider() {
     // The test observes the framework dispatch and its URI-grant revocation.
     override fun deleteDocument(documentId: String) {
         if (documentId.isBlank()) throw FileNotFoundException("Missing test document ID")
+        revokeDocumentPermission(documentId)
     }
 }
