@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsProvider
-import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
 
@@ -32,28 +31,21 @@ class SafCleanupTestProvider : DocumentsProvider() {
     ): ParcelFileDescriptor = throw FileNotFoundException("Test provider does not expose file data")
 
     override fun deleteDocument(documentId: String) {
-        if (!Companion.documentFile(requireNotNull(context), documentId).delete()) {
+        if (!requireNotNull(context).deleteFile(documentFileName(documentId))) {
             throw FileNotFoundException("Test document does not exist")
         }
     }
 
     companion object {
         fun addDocument(context: Context, documentId: String) {
-            val directory = File(context.cacheDir, "saf-cleanup-test")
-            check(directory.isDirectory || directory.mkdirs()) {
-                "Could not create test provider storage"
-            }
-            val file = documentFile(context, documentId)
-            check(file.createNewFile() || file.isFile) { "Could not create test document" }
+            context.openFileOutput(documentFileName(documentId), Context.MODE_PRIVATE).use { }
         }
 
         fun containsDocument(context: Context, documentId: String): Boolean =
-            documentFile(context, documentId).isFile
+            context.getFileStreamPath(documentFileName(documentId)).isFile
 
-        private fun documentFile(context: Context, documentId: String) = File(
-            File(context.cacheDir, "saf-cleanup-test"),
+        private fun documentFileName(documentId: String) =
             "saf-test-${canonicalDocumentId(documentId)}.doc"
-        )
 
         private fun canonicalDocumentId(documentId: String): String = try {
             UUID.fromString(documentId).toString()
