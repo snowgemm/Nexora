@@ -2,7 +2,6 @@ package com.snowgemm.nexora.saf
 
 import android.database.Cursor
 import android.database.MatrixCursor
-import android.content.Context
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsProvider
@@ -31,21 +30,26 @@ class SafCleanupTestProvider : DocumentsProvider() {
     ): ParcelFileDescriptor = throw FileNotFoundException("Test provider does not expose file data")
 
     override fun deleteDocument(documentId: String) {
-        if (!requireNotNull(context).deleteFile(documentFileName(documentId))) {
+        val deleted = synchronized(documents) {
+            documents.remove(canonicalDocumentId(documentId))
+        }
+        if (!deleted) {
             throw FileNotFoundException("Test document does not exist")
         }
     }
 
     companion object {
-        fun addDocument(context: Context, documentId: String) {
-            context.openFileOutput(documentFileName(documentId), Context.MODE_PRIVATE).use { }
+        private val documents = mutableSetOf<String>()
+
+        fun addDocument(documentId: String) {
+            synchronized(documents) {
+                documents += canonicalDocumentId(documentId)
+            }
         }
 
-        fun containsDocument(context: Context, documentId: String): Boolean =
-            context.getFileStreamPath(documentFileName(documentId)).isFile
-
-        private fun documentFileName(documentId: String) =
-            "saf-test-${canonicalDocumentId(documentId)}.doc"
+        fun containsDocument(documentId: String): Boolean = synchronized(documents) {
+            canonicalDocumentId(documentId) in documents
+        }
 
         private fun canonicalDocumentId(documentId: String): String = try {
             UUID.fromString(documentId).toString()
