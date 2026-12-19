@@ -20,17 +20,20 @@ class SafDocumentGatewayInstrumentedTest {
         val documentId = UUID.randomUUID().toString()
         SafCleanupTestProvider.addDocument(providerContext, documentId)
         val documentUri = DocumentsContract.buildDocumentUri(AUTHORITY, documentId)
-        providerContext.grantUriPermission(
-            appContext.packageName,
-            documentUri,
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        )
         val selection = SafPickerSelection(
             uri = documentUri,
             grantFlags = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
 
         assertTrue(SafCleanupTestProvider.containsDocument(providerContext, documentId))
+        assertFalse(SafDocumentGateway(appContext).deleteUnstartedExportDocument(selection))
+        assertTrue(SafCleanupTestProvider.containsDocument(providerContext, documentId))
+
+        providerContext.grantUriPermission(
+            appContext.packageName,
+            documentUri,
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
         assertTrue(SafDocumentGateway(appContext).deleteUnstartedExportDocument(selection))
         assertFalse(SafCleanupTestProvider.containsDocument(providerContext, documentId))
     }
