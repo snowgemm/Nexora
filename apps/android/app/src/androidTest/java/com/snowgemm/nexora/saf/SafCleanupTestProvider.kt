@@ -39,6 +39,10 @@ class SafCleanupTestProvider : DocumentsProvider() {
 
     companion object {
         fun addDocument(context: Context, documentId: String) {
+            val directory = File(context.cacheDir, "saf-cleanup-test")
+            check(directory.isDirectory || directory.mkdirs()) {
+                "Could not create test provider storage"
+            }
             val file = documentFile(context, documentId)
             check(file.createNewFile() || file.isFile) { "Could not create test document" }
         }
@@ -47,7 +51,7 @@ class SafCleanupTestProvider : DocumentsProvider() {
             documentFile(context, documentId).isFile
 
         private fun documentFile(context: Context, documentId: String) = File(
-            context.cacheDir,
+            File(context.cacheDir, "saf-cleanup-test"),
             "saf-test-${canonicalDocumentId(documentId)}.doc"
         )
 
