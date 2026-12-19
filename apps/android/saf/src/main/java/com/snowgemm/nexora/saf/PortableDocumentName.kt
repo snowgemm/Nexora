@@ -14,6 +14,9 @@ object PortableDocumentName {
     @JvmStatic
     fun validateSegment(value: String): String {
         require(value.isNotEmpty()) { "Document name cannot be empty" }
+        require(!containsUnpairedSurrogate(value)) {
+            "Document name must contain valid Unicode text"
+        }
         require(value != "." && value != "..") { "Dot path segments are not allowed" }
         require('/' !in value && '\\' !in value) { "Document name must be one path segment" }
         require(value.toByteArray(StandardCharsets.UTF_8).size <= MAX_SEGMENT_BYTES) {
@@ -48,6 +51,26 @@ object PortableDocumentName {
         return character.code < 0x20 ||
             character.code in 0x7f..0x9f ||
             character in "<>:\"|?*"
+    }
+
+    private fun containsUnpairedSurrogate(value: String): Boolean {
+        var index = 0
+        while (index < value.length) {
+            val character = value[index]
+            when {
+                Character.isHighSurrogate(character) -> {
+                    if (index + 1 >= value.length ||
+                        !Character.isLowSurrogate(value[index + 1])
+                    ) {
+                        return true
+                    }
+                    index += 2
+                }
+                Character.isLowSurrogate(character) -> return true
+                else -> index += 1
+            }
+        }
+        return false
     }
 
     private fun isReservedDeviceName(value: String): Boolean {

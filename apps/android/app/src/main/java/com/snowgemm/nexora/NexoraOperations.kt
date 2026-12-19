@@ -8,7 +8,6 @@ import android.os.OperationCanceledException
 import android.os.CancellationSignal
 import android.os.StatFs
 import android.os.SystemClock
-import android.provider.DocumentsContract
 import android.system.Os
 import android.system.OsConstants
 import com.snowgemm.nexora.core.NexoraNative
@@ -109,24 +108,19 @@ internal class NexoraOperations(context: Context) {
             )
             return "Backup created: ${receipt.fileCount} files, ${formatBytes(receipt.totalSizeBytes)}. Exported to the selected destination."
         } catch (failure: Exception) {
-            val failureBeforeGatewayCleanup = !exportAttempted ||
-                (failure !is SafPartialExportException &&
-                    failure !is android.os.OperationCanceledException)
-            if (failureBeforeGatewayCleanup) {
-                val deleted = try {
-                    DocumentsContract.deleteDocument(
-                        applicationContext.contentResolver,
-                        destination.uri
-                    )
-                } catch (_: Exception) {
-                    false
-                }
-                if (!deleted) {
-                    throw IOException(
-                        "Backup did not complete; the selected destination document may remain.",
-                        failure
-                    )
-                }
+            val gatewayOwnsCleanup = failure is SafPartialExportException ||
+                failure is OperationCanceledException
+            val deleted = SafCreatedDocumentCleanup.deleteIfNeeded(
+                exportAttempted = exportAttempted,
+                gatewayOwnsCleanup = gatewayOwnsCleanup
+            ) {
+                SafDocumentGateway(applicationContext).deleteUnstartedExportDocument(destination)
+            }
+            if (!deleted) {
+                throw IOException(
+                    "Backup did not complete; the selected destination document may remain.",
+                    failure
+                )
             }
             throw failure
         } finally {
@@ -261,47 +255,52 @@ internal class NexoraOperations(context: Context) {
         onStatus: (String) -> Unit,
         cancellationSignal: CancellationSignal
     ): String {
-        cancellationSignal.throwIfCanceled()
-        val safeFolderName = PortableDocumentName.validateSegment(folderName)
-        val gateway = SafTreeGateway(applicationContext, worldsGrant)
-        val children = gateway.listChildren(maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES)
-        val child = children.firstOrNull {
-            it.isDirectory && !it.isVirtualDocument && it.displayName == safeFolderName
-        } ?: throw IOException("The selected world folder is no longer available.")
-
-        val importProgress = ProgressThrottle()
-        val snapshot = gateway.importChildDirectoryToWorkspace(
-            child = child,
-            limits = SafImportLimits(),
-            cancellationSignal = cancellationSignal,
-            onProgress = { progress ->
-                if (importProgress.shouldReport(progress.totalBytesCopied, progress.filesCompleted)) {
-                    onStatus(
-                        "Staging world: ${progress.filesCompleted} files • " +
-                            "${formatBytes(progress.totalBytesCopied)} • ${progress.currentRelativePath}"
-                    )
-                }
-            }
-        )
-        val archiveParent = snapshot.directory.parentFile ?: run {
-            snapshot.close()
-            throw IOException("Private archive staging directory is missing.")
-        }
-        val archiveFile = File(archiveParent, "world-${UUID.randomUUID()}.mcworld")
+        var snapshot: SafWorkspaceSnapshot? = null
+        var archiveFile: File? = null
+        var exportAttempted = false
         try {
-            BedrockWorldArchive.validateWorldDirectory(snapshot.directory)
+            cancellationSignal.throwIfCanceled()
+            val safeFolderName = PortableDocumentName.validateSegment(folderName)
+            val gateway = SafTreeGateway(applicationContext, worldsGrant)
+            val children = gateway.listChildren(maxChildren = BedrockWorldScanner.MAX_ROOT_ENTRIES)
+            val child = children.firstOrNull {
+                it.isDirectory && !it.isVirtualDocument && it.displayName == safeFolderName
+            } ?: throw IOException("The selected world folder is no longer available.")
+
+            val importProgress = ProgressThrottle()
+            snapshot = gateway.importChildDirectoryToWorkspace(
+                child = child,
+                limits = SafImportLimits(),
+                cancellationSignal = cancellationSignal,
+                onProgress = { progress ->
+                    if (importProgress.shouldReport(progress.totalBytesCopied, progress.filesCompleted)) {
+                        onStatus(
+                            "Staging world: ${progress.filesCompleted} files • " +
+                                "${formatBytes(progress.totalBytesCopied)} • ${progress.currentRelativePath}"
+                        )
+                    }
+                }
+            )
+            val stagedSnapshot = snapshot
+                ?: throw IOException("Private world staging directory is missing.")
+            val archiveParent = stagedSnapshot.directory.parentFile
+                ?: throw IOException("Private archive staging directory is missing.")
+            val outputArchive = File(archiveParent, "world-${UUID.randomUUID()}.mcworld")
+            archiveFile = outputArchive
+
+            BedrockWorldArchive.validateWorldDirectory(stagedSnapshot.directory)
             requireAdditionalSpace(
                 archiveParent,
                 BedrockWorldArchive.estimateArchiveBytes(
-                    uncompressedBytes = snapshot.report.totalBytes,
-                    fileCount = snapshot.report.fileCount
+                    uncompressedBytes = stagedSnapshot.report.totalBytes,
+                    fileCount = stagedSnapshot.report.fileCount
                 )
             )
             onStatus("Building a portable .mcworld archive…")
             val packProgress = ProgressThrottle()
             val archive = BedrockWorldArchive.createArchive(
-                sourceDirectory = snapshot.directory,
-                destination = archiveFile,
+                sourceDirectory = stagedSnapshot.directory,
+                destination = outputArchive,
                 cancellationSignal = cancellationSignal,
                 onProgress = { files, bytes, path ->
                     if (packProgress.shouldReport(bytes, files)) {
@@ -311,7 +310,7 @@ internal class NexoraOperations(context: Context) {
             )
             cancellationSignal.throwIfCanceled()
             onStatus("Verifying the generated .mcworld archive…")
-            val verification = NexoraNative.inspectWorldArchive(archiveFile)
+            val verification = NexoraNative.inspectWorldArchive(outputArchive)
             if (!verification.hasLevelDat ||
                 !verification.hasDatabaseFiles ||
                 verification.fileCount != archive.fileCount ||
@@ -324,8 +323,10 @@ internal class NexoraOperations(context: Context) {
 
             onStatus("Writing .mcworld file to the selected destination…")
             val exportProgress = ProgressThrottle()
-            val exported = SafDocumentGateway(applicationContext).exportFileToDocument(
-                sourceFile = archiveFile,
+            val documentGateway = SafDocumentGateway(applicationContext)
+            exportAttempted = true
+            val exported = documentGateway.exportFileToDocument(
+                sourceFile = outputArchive,
                 selection = destination,
                 displayName = BedrockWorldArchive.suggestedFileName(safeFolderName),
                 maxBytes = BedrockWorldArchive.MAX_ARCHIVE_BYTES,
@@ -339,9 +340,25 @@ internal class NexoraOperations(context: Context) {
             return "Exported '${exported.displayName}': ${archive.fileCount} files, " +
                 "${formatBytes(archive.totalSizeBytes)} uncompressed, " +
                 "${formatBytes(archive.archiveSizeBytes)} archive."
+        } catch (failure: Exception) {
+            val gatewayOwnsCleanup = failure is SafPartialExportException ||
+                failure is OperationCanceledException
+            val deleted = SafCreatedDocumentCleanup.deleteIfNeeded(
+                exportAttempted = exportAttempted,
+                gatewayOwnsCleanup = gatewayOwnsCleanup
+            ) {
+                SafDocumentGateway(applicationContext).deleteUnstartedExportDocument(destination)
+            }
+            if (!deleted) {
+                throw IOException(
+                    "World export did not complete; the selected destination document may remain.",
+                    failure
+                )
+            }
+            throw failure
         } finally {
-            archiveFile.delete()
-            snapshot.close()
+            archiveFile?.delete()
+            snapshot?.close()
         }
     }
 
@@ -699,6 +716,21 @@ internal class NexoraOperations(context: Context) {
         } finally {
             restoredDirectory.deleteRecursively()
             workspaceFile.close()
+        }
+    }
+}
+
+internal object SafCreatedDocumentCleanup {
+    fun deleteIfNeeded(
+        exportAttempted: Boolean,
+        gatewayOwnsCleanup: Boolean,
+        deleteDocument: () -> Boolean
+    ): Boolean {
+        if (exportAttempted && gatewayOwnsCleanup) return true
+        return try {
+            deleteDocument()
+        } catch (_: Exception) {
+            false
         }
     }
 }
