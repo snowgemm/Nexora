@@ -27,7 +27,11 @@ class SafDocumentGatewayInstrumentedTest {
             grantFlags = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
 
-        assertFalse(SafDocumentGateway(appContext).deleteUnstartedExportDocument(selection))
+        providerContext.grantUriPermission(
+            appContext.packageName,
+            documentUri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
         assertEquals(
             PackageManager.PERMISSION_DENIED,
             appContext.checkUriPermission(
@@ -35,6 +39,16 @@ class SafDocumentGatewayInstrumentedTest {
                 Process.myPid(),
                 Process.myUid(),
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        )
+        assertFalse(SafDocumentGateway(appContext).deleteUnstartedExportDocument(selection))
+        assertEquals(
+            PackageManager.PERMISSION_GRANTED,
+            appContext.checkUriPermission(
+                documentUri,
+                Process.myPid(),
+                Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         )
 
