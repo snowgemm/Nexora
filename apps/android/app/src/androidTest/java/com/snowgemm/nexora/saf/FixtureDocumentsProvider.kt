@@ -7,6 +7,8 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
 import java.io.FileNotFoundException
@@ -331,13 +333,36 @@ class FixtureDocumentsProvider : DocumentsProvider() {
             )
             val rootId = ROOT_ID_PREFIX + UUID.randomUUID().toString()
             val treeUri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, rootId)
-            providerContext.grantUriPermission(
-                targetContext.packageName,
-                treeUri,
-                modeFlags or
-                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            // UriGrantsManagerService only lets the *provider-owning* package grant access to
+            // a MANAGE_DOCUMENTS-protected provider. A Context from the instrumented target
+            // process carries the target's UID, so its grantUriPermission call is rejected
+            // ("UID ... does not have permission to content://..."). Issue the grant from a
+            // component that runs in the test APK's own process — the same pattern
+            // SafDocumentGatewayInstrumentedTest uses for the cleanup authority — then wait
+            // until the grant lands before persisting it on the target side.
+            val grantFlags = modeFlags or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            providerContext.startActivity(
+                Intent(providerContext, SafUriGrantActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(SafUriGrantActivity.EXTRA_TARGET_PACKAGE, targetContext.packageName)
+                    putExtra(SafUriGrantActivity.EXTRA_DOCUMENT_URI, treeUri.toString())
+                    putExtra(SafUriGrantActivity.EXTRA_GRANT_FLAGS, grantFlags)
+                }
             )
+            val pid = Process.myPid()
+            val uid = Process.myUid()
+            val deadline = SystemClock.elapsedRealtime() + 5_000L
+            while (
+                targetContext.checkUriPermission(treeUri, pid, uid, modeFlags) !=
+                    android.content.PackageManager.PERMISSION_GRANTED
+            ) {
+                if (SystemClock.elapsedRealtime() >= deadline) {
+                    throw IllegalStateException("fixture tree grant did not complete for $treeUri")
+                }
+                Thread.sleep(50)
+            }
             targetContext.contentResolver.takePersistableUriPermission(treeUri, modeFlags)
             return treeUri
         }
