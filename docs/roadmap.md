@@ -70,7 +70,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Expand provider tests for read/write, revoked/moved grants, partial writes, cancellation, process death, and Android 10/11+ behavior.
 - [x] Add a narrow JNI bridge for Core version, archive-path validation, backup creation, verification, restore preview and restore; Android CI checks all exported symbols for both ABIs.
 - [x] Connect private SAF staging paths to Rust backup/verify/restore APIs on a blocking worker and expose progress/error/cancellation status in Compose.
-- [ ] Execute the JNI methods on an Android emulator/device; compile, host tests and APK packaging are not runtime proof.
+- [x] Execute the JNI methods on an Android emulator/device; compile, host tests and APK packaging are not runtime proof. `NexoraNativeInstrumentedTest` exercises core version, path validation and full backup/verify/plan/restore through JNI; Android App and JNI CI passed on the emulator (run 50437984209).
 
 ### Implementation
 
