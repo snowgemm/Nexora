@@ -916,9 +916,45 @@ jobs:
           done
           if command -v adb >/dev/null 2>&1 && adb get-state >/dev/null 2>&1; then
             echo "::group::Crash logcat"
-            adb logcat -d -b crash -t 60 2>/dev/null | head -60 | sed 's/^/::error title=CrashBuffer::/' || true
-            adb logcat -d -s AndroidRuntime:E -t 60 2>/dev/null | head -60 | sed 's/^/::error title=AndroidRuntime::/' || true
-            adb logcat -d -s DEBUG:F -t 40 2>/dev/null | head -40 | sed 's/^/::error title=NativeDebug::/' || true
+            # Workflow-command annotations are single-line: fold logcat into chunked
+            # annotations so the full crash survives (per-line dumps were lossy).
+            dump_folded() {
+              local title="$1" data
+              data="$2"
+              while [[ -n "$data" ]]; do
+                echo "::error title=${title}::${data:0:3000}"
+                data="${data:3000}"
+              done
+            }
+            dump_folded CrashFull "$(adb logcat -d -b crash 2>/dev/null | tr '\n' ' | ')"
+            dump_folded ArtFull "$(adb logcat -d -s AndroidRuntime:E 2>/dev/null | tr '\n' ' | ')"
+            dump_folded NativeFull "$(adb logcat -d -s DEBUG:F 2>/dev/null | tr '\n' ' | ')"
+            dump_folded MainContext "$(adb logcat -d -b main -t 600 2>/dev/null | grep -E 'nexora|NoClassDefFound|FATAL|Instrumentation|Start proc|died|has died|crash' | tr '\n' ' | ')"
+            echo "::endgroup::"
+            echo "::group::Test APK dex inspection"
+            PATH_LINE="$(adb shell pm path com.snowgemm.nexora.debug.test 2>/dev/null | head -1 | tr -d '\r')"
+            APK="${PATH_LINE#package:}"
+            if [[ -n "$APK" ]]; then
+              adb pull "$APK" /tmp/nexora-test.apk >/dev/null 2>&1 || true
+              if [[ -s /tmp/nexora-test.apk ]]; then
+                DEX_LIST="$(unzip -Z1 /tmp/nexora-test.apk 2>/dev/null | grep -E 'classes.*\.dex' | tr '\n' ' ')"
+                echo "::error title=TestApk::path=$APK dex=[$DEX_LIST]"
+                STDINT_FOUND=0
+                CLEANUP_FOUND=0
+                FIXTURE_FOUND=0
+                for d in $DEX_LIST; do
+                  unzip -p /tmp/nexora-test.apk "$d" > /tmp/nexora-one.dex 2>/dev/null || true
+                  grep -aq 'kotlin/jvm/internal/Intrinsics' /tmp/nexora-one.dex && STDINT_FOUND=1
+                  grep -aq 'SafCleanupTestProvider' /tmp/nexora-one.dex && CLEANUP_FOUND=1
+                  grep -aq 'FixtureDocumentsProvider' /tmp/nexora-one.dex && FIXTURE_FOUND=1
+                done
+                echo "::error title=TestApkDex::kotlin_Intrinsics=$STDINT_FOUND cleanup=$CLEANUP_FOUND fixture=$FIXTURE_FOUND (1=present)"
+              else
+                echo "::error title=TestApk::pull failed for $APK"
+              fi
+            else
+              echo "::error title=TestApk::com.snowgemm.nexora.debug.test not installed"
+            fi
             echo "::endgroup::"
           else
             echo "::error title=No adb::Emulator not reachable for crash logcat dump."
