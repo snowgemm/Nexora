@@ -962,6 +962,34 @@ jobs:
             | sed 's|^|::error title=StdlibClasspath::|' || true
           exit 0
 
+      - name: Probe origin/main test APK definition (temporary debug)
+        if: always() && steps.emulator_test.outcome == 'failure'
+        shell: bash
+        run: |
+          set +e
+          # Decisive comparison: does origin/main's own test APK define
+          # kotlin.jvm.internal.Intrinsics? If not, main would crash the same way.
+          git fetch --depth 1 origin main || true
+          rm -rf /tmp/nexora-mainprobe
+          git worktree add --detach /tmp/nexora-mainprobe FETCH_HEAD || {
+            echo "::error title=MainProbe::git worktree add failed"
+            exit 0
+          }
+          (cd /tmp/nexora-mainprobe/apps/android && ./gradlew :app:assembleNightlyDebugAndroidTest --no-daemon 2>&1 | tail -3 | sed 's|^|::error title=MainProbeGradle::|')
+          MAIN_APK="$(find /tmp/nexora-mainprobe/apps/android/app/build/outputs/apk/androidTest -name '*.apk' 2>/dev/null | head -1)"
+          if [[ -z "$MAIN_APK" ]]; then
+            echo "::error title=MainProbe::main test APK was not built"
+            exit 0
+          fi
+          DEXDUMP="$(find "${ANDROID_HOME:-/opt/android-sdk}/build-tools" -name dexdump -type f 2>/dev/null | sort -V | tail -1)"
+          STDDEF=0
+          for d in $(unzip -Z1 "$MAIN_APK" 2>/dev/null | grep -E 'classes.*\.dex'); do
+            unzip -p "$MAIN_APK" "$d" > /tmp/nexora-mainprobe.dex 2>/dev/null
+            if [[ -n "$DEXDUMP" ]] && "$DEXDUMP" /tmp/nexora-mainprobe.dex 2>/dev/null | grep -q "Class descriptor  : 'Lkotlin/jvm/internal/Intrinsics;'"; then STDDEF=1; fi
+          done
+          echo "::error title=MainProbe::$MAIN_APK intrinsics_defined=$STDDEF (1=main's test APK defines kotlin-stdlib)"
+          exit 0
+
       - name: Dump crash logcat (temporary debug)
         if: always() && steps.emulator_test.outcome == 'failure'
         shell: bash
