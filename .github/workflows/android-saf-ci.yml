@@ -917,41 +917,43 @@ jobs:
 
       # GitHub allows at most 10 error annotations per step, so the logcat and APK
       # inspections live in their own steps and fold long output into few messages.
-      - name: Inspect installed APK dex (temporary debug)
+      - name: Inspect built APK dex (temporary debug)
         if: always() && steps.emulator_test.outcome == 'failure'
         shell: bash
         run: |
           set +e
-          if ! command -v adb >/dev/null 2>&1 || ! adb get-state >/dev/null 2>&1; then
-            echo "::error title=No adb::Emulator not reachable for APK inspection."
+          # The connected task uninstalls the packages when it finishes, so inspect
+          # the build outputs on the runner instead of pulling from the device.
+          mapfile -t APKS < <(find apps/android/app/build/outputs/apk -name '*.apk' 2>/dev/null)
+          if [[ "${#APKS[@]}" -eq 0 ]]; then
+            echo "::error title=ApkDex::no APKs under apps/android/app/build/outputs/apk"
+            find apps/android/app/build/outputs -maxdepth 3 -type d 2>/dev/null | head -20 | sed 's|^|::error title=ApkDir::|' || true
             exit 0
           fi
-          for pkg in com.snowgemm.nexora.debug.test com.snowgemm.nexora.debug; do
-            PATH_LINE="$(adb shell pm path "$pkg" 2>/dev/null | head -1 | tr -d '\r' || true)"
-            APK="${PATH_LINE#package:}"
-            if [[ -z "$APK" ]]; then
-              echo "::error title=ApkPath::$pkg is not installed"
-              continue
-            fi
-            rm -f /tmp/nexora-inspect.apk
-            adb pull "$APK" "/tmp/nexora-inspect.apk" >/dev/null 2>&1 || true
-            if [[ ! -s /tmp/nexora-inspect.apk ]]; then
-              echo "::error title=ApkPath::pull failed for $pkg ($APK)"
-              continue
-            fi
-            DEX_LIST="$(unzip -Z1 /tmp/nexora-inspect.apk 2>/dev/null | grep -E 'classes.*\.dex' | tr '\n' ' ' || true)"
+          for apk in "${APKS[@]}"; do
+            DEX_LIST="$(unzip -Z1 "$apk" 2>/dev/null | grep -E 'classes.*\.dex' | tr '\n' ' ' || true)"
             STD=0
             CLN=0
             FIX=0
             for d in $DEX_LIST; do
-              unzip -p /tmp/nexora-inspect.apk "$d" > /tmp/nexora-one.dex 2>/dev/null || true
+              unzip -p "$apk" "$d" > /tmp/nexora-one.dex 2>/dev/null || true
               if grep -aq 'kotlin/jvm/internal/Intrinsics' /tmp/nexora-one.dex; then STD=1; fi
               if grep -aq 'SafCleanupTestProvider' /tmp/nexora-one.dex; then CLN=1; fi
               if grep -aq 'FixtureDocumentsProvider' /tmp/nexora-one.dex; then FIX=1; fi
             done
-            echo "::error title=ApkDex::$pkg dex=[$DEX_LIST] kotlin_Intrinsics=$STD cleanup=$CLN fixture=$FIX (1=present)"
-            adb shell dumpsys package "$pkg" 2>/dev/null | grep -E 'versionCode|lastUpdateTime' | head -4 | sed "s|^|::error title=ApkInfo::$pkg |" || true
+            echo "::error title=ApkDex::$apk dex=[$DEX_LIST] kotlin_Intrinsics=$STD cleanup=$CLN fixture=$FIX (1=present)"
           done
+          exit 0
+
+      - name: Report androidTest kotlin-stdlib classpath (temporary debug)
+        if: always() && steps.emulator_test.outcome == 'failure'
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set +e
+          ./gradlew :app:dependencyInsight --configuration nightlyDebugAndroidTestRuntimeClasspath --dependency kotlin-stdlib --no-daemon 2>&1 \
+            | grep -E 'kotlin-stdlib|No dependencies|dependencies failed|Configuration|error' | head -20 \
+            | sed 's|^|::error title=StdlibClasspath::|' || true
           exit 0
 
       - name: Dump crash logcat (temporary debug)
