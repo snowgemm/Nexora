@@ -28,12 +28,14 @@ internal object SafWorkspaceTreeScanner {
     ): SafWorkspaceTree {
         limits.validate()
         val canonicalBase = workspaceBase.canonicalFile
-        val absoluteRoot = sourceDirectory.absoluteFile
         val root = sourceDirectory.canonicalFile
         val basePrefix = canonicalBase.path + File.separator
 
+        // Compare canonical paths only: on Android the app data root itself is
+        // reached through the /data/user/0 symlink, so absolute and canonical
+        // paths legitimately differ for every directory. Escapes are still
+        // rejected here (canonical prefix) and per child in walk().
         if (!canonicalBase.isDirectory ||
-            root.path != absoluteRoot.path ||
             !root.path.startsWith(basePrefix) ||
             !root.isDirectory
         ) {
