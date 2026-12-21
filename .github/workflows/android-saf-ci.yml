@@ -290,7 +290,10 @@ jobs:
         timeout-minutes: 15
         continue-on-error: true
         working-directory: apps/android
-        run: ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-4kb.log"
 
       - name: Assemble Nightly Runtime Lab debug APKs
         if: github.event_name != 'pull_request' && steps.emulator_boot.outcome == 'success' && steps.emulator_test.outcome == 'success'
@@ -420,7 +423,7 @@ jobs:
           set -euo pipefail
           PAGE_SIZE="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
           test "$PAGE_SIZE" = "16384"
-          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-16kb.log"
 
       - name: Capture emulator diagnostics
         if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure' || steps.emulator_16k_boot.outcome == 'failure' || steps.emulator_16k_test.outcome == 'failure')
@@ -900,6 +903,17 @@ jobs:
           if [[ "$found" -eq 0 ]]; then
             echo "::error title=No test reports found::No connected test XML under apps/android/app/build/outputs/androidTest-results/connected/ (gradle may have failed before producing results)."
           fi
+          for log in "$RUNNER_TEMP/gradle-4kb.log" "$RUNNER_TEMP/gradle-16kb.log"; do
+            if [[ -s "$log" ]]; then
+              echo "::group::$(basename "$log") tail"
+              tail -n 80 "$log" || true
+              echo "::endgroup::"
+              grep -E "^e: |error: |What went wrong|^FAILURE:|Caused by:|INSTRUMENTATION_STATUS: stack=|INSTRUMENTATION_RESULT: shortMsg|Process crashed|There were failing tests|BUILD FAILED" "$log" \
+                | head -60 | sed "s|^|::error title=$(basename "$log") error::|" || true
+            else
+              echo "::error title=Missing gradle log::$(basename "$log") was not written (step did not run or died before tee)."
+            fi
+          done
           if command -v adb >/dev/null 2>&1 && adb get-state >/dev/null 2>&1; then
             echo "::group::Crash logcat"
             adb logcat -d -b crash -t 60 2>/dev/null | head -60 | sed 's/^/::error title=CrashBuffer::/' || true
