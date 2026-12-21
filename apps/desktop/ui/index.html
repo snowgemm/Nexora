@@ -58,6 +58,14 @@
             <article class="readiness-row"><span class="edition-icon java-icon">J</span><div><h3>Java Edition</h3><p>Version metadata, isolated profiles, runtime discovery and authenticated launch preparation.</p></div><span class="state-tag state-planned">NOT CONNECTED</span></article>
             <article class="readiness-row"><span class="edition-icon bedrock-icon">B</span><div><h3>Bedrock Edition</h3><p>Platform-specific detection, user-owned content and supported launch hand-off.</p></div><span class="state-tag state-planned">NOT CONNECTED</span></article>
           </div>
+          <div class="discovery-block">
+            <div class="pane-heading">
+              <h2>Windows Store discovery</h2>
+              <button class="action-button" id="discover-windows" type="button">Scan</button>
+            </div>
+            <p class="library-feedback" id="windows-discovery-status" aria-live="polite" aria-atomic="true">Scans the local Microsoft Store package directory for Minecraft installations. It reads paths only — no game data, no entitlement or licensing claim — and runs on Windows builds.</p>
+            <ul class="discovery-list" id="windows-discovery-list"></ul>
+          </div>
         </section>
         <section class="view-panel" data-panel="library" hidden>
           <div class="page-heading">

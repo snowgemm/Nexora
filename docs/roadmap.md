@@ -94,7 +94,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 - [x] Add the Tauri 2 desktop shell and connect backup/restore commands to the shared Rust Core.
 - [x] Connect the SQLite Installation Registry to desktop profile listing and editing.
-- [ ] Implement Windows installation discovery.
+- [x] Implement Windows installation discovery. Path-based Microsoft Store discovery (retail + Preview package families, content-root flags) in `nexora_core::windows_install`, exposed as a desktop command with an Editions-view scan; unit-tested (6/6). Physical Windows validation stays with the launch hand-off item below.
 - [ ] Verify the supported launch hand-off for Minecraft for Windows.
 - [ ] Add library, worlds and pack management where filesystem permissions allow.
 

@@ -54,6 +54,25 @@ struct RestoreSummary {
     created_at_ms: i64,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoreInstallSummary {
+    package_family: String,
+    edition: String,
+    content_root: String,
+    has_worlds: bool,
+    has_resource_packs: bool,
+    has_behavior_packs: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowsDiscovery {
+    on_windows: bool,
+    local_app_data_found: bool,
+    installs: Vec<StoreInstallSummary>,
+}
+
 fn selected_path(selected: Option<FilePath>) -> Result<Option<String>, String> {
     selected
         .map(|file_path| {
@@ -107,6 +126,35 @@ fn inspect_restore(archive_path: &Path, destination: &Path) -> Result<RestorePre
         files_to_create,
         conflict_count,
         total_size_bytes: plan.verification.total_size_bytes,
+    })
+}
+
+/// Discover Microsoft Store Minecraft packages under the user's
+/// `%LOCALAPPDATA%` directory. Path-based only: it reports package directory
+/// presence and never reads game data or makes a licensing claim. The
+/// supported launch hand-off is validated separately on a real Windows machine.
+#[tauri::command]
+fn discover_windows_minecraft() -> Result<WindowsDiscovery, String> {
+    let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let local_app_data_found = local_app_data.as_ref().is_some_and(|path| path.is_dir());
+    let installs = match (&local_app_data, local_app_data_found) {
+        (Some(path), true) => nexora_core::windows_install::discover_store_minecraft(path),
+        _ => Vec::new(),
+    };
+    Ok(WindowsDiscovery {
+        on_windows: cfg!(windows),
+        local_app_data_found,
+        installs: installs
+            .into_iter()
+            .map(|install| StoreInstallSummary {
+                package_family: install.package_family,
+                edition: install.edition.as_str().to_owned(),
+                content_root: install.content_root.to_string_lossy().into_owned(),
+                has_worlds: install.has_worlds,
+                has_resource_packs: install.has_resource_packs,
+                has_behavior_packs: install.has_behavior_packs,
+            })
+            .collect(),
     })
 }
 
@@ -254,7 +302,8 @@ pub fn run() {
             restore_backup,
             registry::list_profiles,
             registry::save_profile,
-            registry::remove_profile
+            registry::remove_profile,
+            discover_windows_minecraft
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir().map_err(|error| {

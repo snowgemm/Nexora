@@ -168,3 +168,11 @@ h2 { margin: 0; color: #e9eef5; font-size: 19px; letter-spacing: -.02em; }
 .skip-link:focus-visible { outline: 2px solid #e7bf70; outline-offset: 3px; }
 .nav-item:focus-visible { outline: 2px solid #e7bf70; outline-offset: 3px; }
 main:focus { outline: none; }
+
+.discovery-block { margin-top: 26px; }
+.discovery-list { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.discovery-item { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid #2a3a50; border-radius: 9px; background: #151f30; }
+.discovery-item strong { color: #e8edf4; font-size: 13px; }
+.discovery-family { color: #9dc8c0; font-size: 11px; }
+.discovery-path { color: #98a8bd; font-size: 11px; overflow-wrap: anywhere; }
+.discovery-flags { color: #7f8fa5; font-size: 11px; }

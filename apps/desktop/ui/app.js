@@ -474,3 +474,80 @@ refreshProfilesButton.addEventListener("click", () => {
 
 refreshProfiles()
   .catch((error) => setLibraryFeedback("Registry unavailable", String(error), "error"));
+
+// Windows Store discovery (Editions view)
+
+const discoverWindowsButton = document.getElementById("discover-windows");
+const windowsDiscoveryStatus = document.getElementById("windows-discovery-status");
+const windowsDiscoveryList = document.getElementById("windows-discovery-list");
+
+function setWindowsDiscoveryStatus(message) {
+  windowsDiscoveryStatus.textContent = message;
+}
+
+function renderWindowsInstalls(installs) {
+  const items = installs.map((install) => {
+    const item = document.createElement("li");
+    item.className = "discovery-item";
+
+    const title = document.createElement("strong");
+    title.textContent =
+      install.edition === "preview" ? "Minecraft Preview" : "Minecraft for Windows";
+
+    const family = document.createElement("span");
+    family.className = "discovery-family";
+    family.textContent = install.packageFamily;
+
+    const path = document.createElement("span");
+    path.className = "discovery-path";
+    path.textContent = install.contentRoot;
+
+    const flags = document.createElement("span");
+    const present = [];
+    if (install.hasWorlds) present.push("worlds");
+    if (install.hasResourcePacks) present.push("resource packs");
+    if (install.hasBehaviorPacks) present.push("behavior packs");
+    flags.className = "discovery-flags";
+    flags.textContent = present.length
+      ? `Content folders present: ${present.join(", ")}`
+      : "No standard content folders yet";
+
+    item.append(title, family, path, flags);
+    return item;
+  });
+  windowsDiscoveryList.replaceChildren(...items);
+}
+
+discoverWindowsButton.addEventListener("click", () => {
+  setWindowsDiscoveryStatus("Scanning the local package directory…");
+  renderWindowsInstalls([]);
+  call("discover_windows_minecraft")
+    .then((result) => {
+      if (!result.onWindows) {
+        setWindowsDiscoveryStatus(
+          "Store discovery runs on Windows builds; this build targets another platform.",
+        );
+        return;
+      }
+      if (!result.localAppDataFound) {
+        setWindowsDiscoveryStatus(
+          "%LOCALAPPDATA% is not available, so there was nothing to scan.",
+        );
+        return;
+      }
+      if (!result.installs.length) {
+        setWindowsDiscoveryStatus(
+          "No Microsoft Store Minecraft installation found. This scan checks package paths only — it does not verify licensing or other editions.",
+        );
+        return;
+      }
+      const count = result.installs.length;
+      setWindowsDiscoveryStatus(
+        `${count} Microsoft Store installation${count === 1 ? "" : "s"} found. Paths only — launch hand-off is not verified by this scan.`,
+      );
+      renderWindowsInstalls(result.installs);
+    })
+    .catch((error) => {
+      setWindowsDiscoveryStatus(`Discovery failed: ${String(error)}`);
+    });
+});
