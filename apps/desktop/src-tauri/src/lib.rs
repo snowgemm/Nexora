@@ -8,8 +8,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, FilePath};
+
+mod registry;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -249,8 +251,18 @@ pub fn run() {
             create_backup,
             verify_backup,
             plan_restore,
-            restore_backup
+            restore_backup,
+            registry::list_profiles,
+            registry::save_profile,
+            registry::remove_profile
         ])
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir().map_err(|error| {
+                format!("Cannot resolve the application data directory: {error}")
+            })?;
+            app.manage(registry::open_registry(&data_dir)?);
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("failed to start Nexora Desktop");
 }

@@ -19,6 +19,7 @@
         <nav class="navigation" aria-label="Main navigation">
           <button class="nav-item is-active" type="button" data-view="overview" aria-current="page"><span class="nav-icon" aria-hidden="true">◫</span><span>Overview</span></button>
           <button class="nav-item" type="button" data-view="editions"><span class="nav-icon" aria-hidden="true">◇</span><span>Editions</span></button>
+          <button class="nav-item" type="button" data-view="library"><span class="nav-icon" aria-hidden="true">▤</span><span>Library</span></button>
           <button class="nav-item" type="button" data-view="build"><span class="nav-icon" aria-hidden="true">⌘</span><span>Build status</span></button>
           <button class="nav-item" type="button" data-view="backups"><span class="nav-icon" aria-hidden="true">▣</span><span>Backups</span></button>
         </nav>
@@ -56,6 +57,70 @@
             <article class="readiness-row"><span class="edition-icon java-icon">J</span><div><h3>Java Edition</h3><p>Version metadata, isolated profiles, runtime discovery and authenticated launch preparation.</p></div><span class="state-tag state-planned">NOT CONNECTED</span></article>
             <article class="readiness-row"><span class="edition-icon bedrock-icon">B</span><div><h3>Bedrock Edition</h3><p>Platform-specific detection, user-owned content and supported launch hand-off.</p></div><span class="state-tag state-planned">NOT CONNECTED</span></article>
           </div>
+        </section>
+        <section class="view-panel" data-panel="library" hidden>
+          <div class="page-heading">
+            <div class="eyebrow"><span class="eyebrow-line"></span> SQLITE INSTALLATION REGISTRY</div>
+            <h1>Game <span>library</span></h1>
+            <p>Profiles are stored in Nexora's local SQLite registry. Saving, editing or removing a profile only changes registry metadata — game files, worlds and saves are never read, moved or deleted.</p>
+          </div>
+          <div class="library-layout">
+            <div class="library-list-pane">
+              <div class="pane-heading">
+                <h2>Registered profiles</h2>
+                <button class="action-button" id="refresh-profiles" type="button">Refresh</button>
+              </div>
+              <div id="profile-list" class="profile-list" role="list"></div>
+              <p id="profile-empty" class="profile-empty" hidden>No profiles yet. Create one with the form on the right.</p>
+            </div>
+            <form class="profile-form" id="profile-form" novalidate>
+              <div class="pane-heading"><h2 id="profile-form-title">Add profile</h2></div>
+              <label class="field-label" for="profile-id">Profile ID</label>
+              <input class="text-field" id="profile-id" type="text" maxlength="128" placeholder="java.windows.main" autocomplete="off" spellcheck="false" />
+              <label class="field-label" for="profile-name">Display name</label>
+              <input class="text-field" id="profile-name" type="text" maxlength="256" placeholder="Main Java profile" autocomplete="off" />
+              <div class="field-row">
+                <div class="field-cell">
+                  <label class="field-label" for="profile-edition">Edition</label>
+                  <select class="text-field" id="profile-edition">
+                    <option value="java">Java</option>
+                    <option value="bedrock">Bedrock</option>
+                  </select>
+                </div>
+                <div class="field-cell">
+                  <label class="field-label" for="profile-platform">Platform</label>
+                  <select class="text-field" id="profile-platform">
+                    <option value="windows">Windows</option>
+                    <option value="linux">Linux</option>
+                    <option value="macos">macOS</option>
+                    <option value="android">Android</option>
+                  </select>
+                </div>
+              </div>
+              <label class="field-label" for="profile-version">Version (optional)</label>
+              <input class="text-field" id="profile-version" type="text" maxlength="128" placeholder="1.21.50" autocomplete="off" spellcheck="false" />
+              <label class="field-label" for="profile-readiness">Readiness</label>
+              <select class="text-field" id="profile-readiness">
+                <option value="ready">Ready</option>
+                <option value="needs_storage_permission">Needs storage permission</option>
+                <option value="metadata_incomplete">Metadata incomplete</option>
+                <option value="unsupported">Unsupported</option>
+              </select>
+              <label class="field-label" for="profile-provider">Provider ID (optional)</label>
+              <input class="text-field" id="profile-provider" type="text" maxlength="64" placeholder="manual" autocomplete="off" spellcheck="false" />
+              <label class="field-label" for="profile-location">Location reference (optional)</label>
+              <input class="text-field" id="profile-location" type="text" maxlength="4096" placeholder="Opaque path or URI — never opened by Nexora" autocomplete="off" spellcheck="false" />
+              <div class="form-actions">
+                <button class="action-button action-primary" id="save-profile" type="submit">Save profile</button>
+                <button class="action-button action-danger" id="delete-profile" type="button" hidden>Delete</button>
+                <button class="action-button" id="new-profile" type="button">New</button>
+              </div>
+            </form>
+          </div>
+          <section class="library-feedback" aria-live="polite" aria-atomic="true">
+            <div class="feedback-heading"><span class="feedback-indicator" id="library-indicator"></span><strong id="library-status">Registry ready.</strong></div>
+            <div id="library-details" class="operation-details">The registry is created on first use inside the Nexora application data folder.</div>
+          </section>
         </section>
         <section class="view-panel" data-panel="backups" hidden>
           <div class="page-heading">

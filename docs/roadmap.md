@@ -93,7 +93,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 ## Phase 4 — Desktop foundation and Bedrock integration
 
 - [x] Add the Tauri 2 desktop shell and connect backup/restore commands to the shared Rust Core.
-- [ ] Connect the SQLite Installation Registry to desktop profile listing and editing.
+- [x] Connect the SQLite Installation Registry to desktop profile listing and editing.
 - [ ] Implement Windows installation discovery.
 - [ ] Verify the supported launch hand-off for Minecraft for Windows.
 - [ ] Add library, worlds and pack management where filesystem permissions allow.
