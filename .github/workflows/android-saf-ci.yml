@@ -290,10 +290,7 @@ jobs:
         timeout-minutes: 15
         continue-on-error: true
         working-directory: apps/android
-        shell: bash
-        run: |
-          set -o pipefail
-          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-4kb.log"
+        run: ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
 
       - name: Assemble Nightly Runtime Lab debug APKs
         if: github.event_name != 'pull_request' && steps.emulator_boot.outcome == 'success' && steps.emulator_test.outcome == 'success'
@@ -423,7 +420,7 @@ jobs:
           set -euo pipefail
           PAGE_SIZE="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
           test "$PAGE_SIZE" = "16384"
-          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-16kb.log"
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
 
       - name: Capture emulator diagnostics
         if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure' || steps.emulator_16k_boot.outcome == 'failure' || steps.emulator_16k_test.outcome == 'failure')
@@ -875,159 +872,6 @@ jobs:
           path: dist/nexora/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
-
-      - name: Dump failing instrumented tests as annotations (temporary debug)
-        if: always() && steps.emulator_test.outcome == 'failure'
-        shell: bash
-        run: |
-          shopt -s globstar nullglob
-          found=0
-          for xml in apps/android/app/build/outputs/androidTest-results/connected/**/*.xml; do
-            found=1
-            python3 - "$xml" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          path = sys.argv[1]
-          try:
-              root = ET.parse(path).getroot()
-          except Exception as error:
-              print(f"::error title=Unreadable test report::{path}: {error}")
-              sys.exit(0)
-          for case in root.iter("testcase"):
-              for child in case:
-                  if child.tag in ("failure", "error"):
-                      message = (child.get("message") or child.text or "").replace("\n", " | ")[:1500]
-                      print(f"::error title=Instrumented test failed::{case.get('classname')}.{case.get('name')}: {message}")
-          PY
-          done
-          if [[ "$found" -eq 0 ]]; then
-            echo "::error title=No test reports found::No connected test XML under apps/android/app/build/outputs/androidTest-results/connected/ (gradle may have failed before producing results)."
-          fi
-          for log in "$RUNNER_TEMP/gradle-4kb.log" "$RUNNER_TEMP/gradle-16kb.log"; do
-            if [[ -s "$log" ]]; then
-              echo "::group::$(basename "$log") tail"
-              tail -n 80 "$log" || true
-              echo "::endgroup::"
-              grep -E "^e: |error: |What went wrong|^FAILURE:|Caused by:|INSTRUMENTATION_STATUS: stack=|INSTRUMENTATION_RESULT: shortMsg|Process crashed|There were failing tests|BUILD FAILED" "$log" \
-                | head -6 | sed "s|^|::error title=$(basename "$log") error::|" || true
-            else
-              echo "::error title=Missing gradle log::$(basename "$log") was not written (step did not run or died before tee)."
-            fi
-          done
-
-      # GitHub allows at most 10 error annotations per step, so the logcat and APK
-      # inspections live in their own steps and fold long output into few messages.
-      - name: Inspect built APK dex (temporary debug)
-        if: always() && steps.emulator_test.outcome == 'failure'
-        shell: bash
-        run: |
-          set +e
-          # The connected task uninstalls the packages when it finishes, so inspect
-          # the build outputs on the runner instead of pulling from the device.
-          mapfile -t APKS < <(find apps/android/app/build/outputs/apk -name '*.apk' 2>/dev/null)
-          if [[ "${#APKS[@]}" -eq 0 ]]; then
-            echo "::error title=ApkDex::no APKs under apps/android/app/build/outputs/apk"
-            find apps/android/app/build/outputs -maxdepth 3 -type d 2>/dev/null | head -20 | sed 's|^|::error title=ApkDir::|' || true
-            exit 0
-          fi
-          DEXDUMP="$(find "${ANDROID_HOME:-/opt/android-sdk}/build-tools" -name dexdump -type f 2>/dev/null | sort -V | tail -1)"
-          echo "::error title=ApkDex::dexdump=${DEXDUMP:-MISSING}"
-          for apk in "${APKS[@]}"; do
-            DEX_LIST="$(unzip -Z1 "$apk" 2>/dev/null | grep -E 'classes.*\.dex' | tr '\n' ' ' || true)"
-            STD=0
-            CLN=0
-            FIX=0
-            STDDEF=0
-            for d in $DEX_LIST; do
-              unzip -p "$apk" "$d" > /tmp/nexora-one.dex 2>/dev/null || true
-              # String references appear whenever any Kotlin class mentions Intrinsics;
-              # only dexdump's "Class descriptor" lines mean the class is DEFINED here.
-              if grep -aq 'kotlin/jvm/internal/Intrinsics' /tmp/nexora-one.dex; then STD=1; fi
-              if [[ -n "$DEXDUMP" ]] && "$DEXDUMP" /tmp/nexora-one.dex 2>/dev/null | grep -q "Class descriptor  : 'Lkotlin/jvm/internal/Intrinsics;'"; then STDDEF=1; fi
-              if grep -aq 'SafCleanupTestProvider' /tmp/nexora-one.dex; then CLN=1; fi
-              if grep -aq 'FixtureDocumentsProvider' /tmp/nexora-one.dex; then FIX=1; fi
-            done
-            echo "::error title=ApkDex::$apk dex=[$DEX_LIST] intrinsics_string=$STD intrinsics_defined=$STDDEF cleanup=$CLN fixture=$FIX (1=present)"
-          done
-          exit 0
-
-      - name: Report androidTest kotlin-stdlib classpath (temporary debug)
-        if: always() && steps.emulator_test.outcome == 'failure'
-        shell: bash
-        working-directory: apps/android
-        run: |
-          set +e
-          ./gradlew :app:dependencyInsight --configuration nightlyDebugAndroidTestRuntimeClasspath --dependency kotlin-stdlib --no-daemon 2>&1 \
-            | grep -E 'kotlin-stdlib|No dependencies|dependencies failed|Configuration|error' | head -20 \
-            | sed 's|^|::error title=StdlibClasspath::|' || true
-          exit 0
-
-      - name: Probe origin/main test APK definition (temporary debug)
-        if: always() && steps.emulator_test.outcome == 'failure'
-        shell: bash
-        run: |
-          set +e
-          # Decisive comparison: does origin/main's own test APK define
-          # kotlin.jvm.internal.Intrinsics? If not, main would crash the same way.
-          git fetch --depth 1 origin main || true
-          rm -rf /tmp/nexora-mainprobe
-          git worktree add --detach /tmp/nexora-mainprobe FETCH_HEAD || {
-            echo "::error title=MainProbe::git worktree add failed"
-            exit 0
-          }
-          (cd /tmp/nexora-mainprobe/apps/android && ./gradlew :app:assembleNightlyDebug :app:assembleNightlyDebugAndroidTest --no-daemon 2>&1 | tail -3 | sed 's|^|::error title=MainProbeGradle::|')
-          MAIN_TEST_APK="$(find /tmp/nexora-mainprobe/apps/android/app/build/outputs/apk/androidTest -name '*.apk' 2>/dev/null | head -1)"
-          MAIN_APP_APK="$(find /tmp/nexora-mainprobe/apps/android/app/build/outputs/apk/nightly -name '*x86_64*.apk' 2>/dev/null | head -1)"
-          if [[ -z "$MAIN_TEST_APK" || -z "$MAIN_APP_APK" ]]; then
-            echo "::error title=MainProbe::main APKs not built (app=[$MAIN_APP_APK] test=[$MAIN_TEST_APK])"
-            exit 0
-          fi
-          SERIAL="$(adb devices | awk '/^emulator/{print $1; exit}')"
-          if [[ -z "$SERIAL" ]]; then
-            echo "::error title=MainProbe::no emulator for direct instrumentation"
-            exit 0
-          fi
-          adb -s "$SERIAL" install -r -t "$MAIN_APP_APK" 2>&1 | tail -2 | sed 's|^|::error title=MainInstallApp::|'
-          adb -s "$SERIAL" install -r -t "$MAIN_TEST_APK" 2>&1 | tail -2 | sed 's|^|::error title=MainInstallTest::|'
-          echo "$SERIAL" > "$RUNNER_TEMP/nexora-probe-serial"
-          exit 0
-
-      - name: Run main's suite directly on the emulator (temporary debug)
-        if: always() && steps.emulator_test.outcome == 'failure'
-        shell: bash
-        run: |
-          set +e
-          SERIAL="$(cat "$RUNNER_TEMP/nexora-probe-serial" 2>/dev/null)"
-          if [[ -z "$SERIAL" ]]; then
-            echo "::error title=MainInstrument::probe serial missing (install step did not run)"
-            exit 0
-          fi
-          # Run main's own suite directly: does it crash the provider host process?
-          INSTR_OUT="$(timeout 480 adb -s "$SERIAL" shell am instrument -w -r com.snowgemm.nexora.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tr -d '\r')"
-          echo "$INSTR_OUT" | grep -E 'shortMsg|INSTRUMENTATION_CODE|FAILURES|OK \(|Tests run|Process crashed|junit.framework|expected:' | head -6 | sed 's|^|::error title=MainInstrument::|' || true
-          fold() { local t="$1" d="$2"; while [[ -n "$d" ]]; do echo "::error title=${t}::${d:0:3000}"; d="${d:3000}"; done; }
-          fold MainInstrumentHead "$(printf '%s' "$INSTR_OUT" | head -40 | tr '\n' ' | ')"
-          fold MainCrashAfter "$(adb -s "$SERIAL" logcat -d -b crash -t 40 2>/dev/null | tr '\n' ' | ')"
-          exit 0
-
-      - name: Dump crash logcat (temporary debug)
-        if: always() && steps.emulator_test.outcome == 'failure'
-        shell: bash
-        run: |
-          if ! command -v adb >/dev/null 2>&1 || ! adb get-state >/dev/null 2>&1; then
-            echo "::error title=No adb::Emulator not reachable for crash logcat dump."
-            exit 0
-          fi
-          dump_folded() {
-            local title="$1" data="$2"
-            while [[ -n "$data" ]]; do
-              echo "::error title=${title}::${data:0:3000}"
-              data="${data:3000}"
-            done
-          }
-          dump_folded CrashFull "$(adb logcat -d -b crash 2>/dev/null | tr '\n' ' | ')"
-          dump_folded NativeFull "$(adb logcat -d -s DEBUG:F 2>/dev/null | tr '\n' ' | ')"
-          dump_folded MainContext "$(adb logcat -d -b main -t 600 2>/dev/null | grep -E 'nexora|NoClassDefFound|FATAL|Instrumentation|Start proc|died|has died' | tr '\n' ' | ')"
 
       - name: Enforce Android emulator instrumentation gate
         if: always()
