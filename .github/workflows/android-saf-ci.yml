@@ -873,6 +873,34 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Dump failing instrumented tests as annotations (temporary debug)
+        if: always() && steps.emulator_test.outcome == 'failure'
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          found=0
+          for xml in apps/android/app/build/outputs/androidTest-results/connected/**/*.xml; do
+            found=1
+            python3 - "$xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          path = sys.argv[1]
+          try:
+              root = ET.parse(path).getroot()
+          except Exception as error:
+              print(f"::error title=Unreadable test report::{path}: {error}")
+              sys.exit(0)
+          for case in root.iter("testcase"):
+              for child in case:
+                  if child.tag in ("failure", "error"):
+                      message = (child.get("message") or child.text or "").replace("\n", " | ")[:1500]
+                      print(f"::error title=Instrumented test failed::{case.get('classname')}.{case.get('name')}: {message}")
+          PY
+          done
+          if [[ "$found" -eq 0 ]]; then
+            echo "::error title=No test reports found::No connected test XML under apps/android/app/build/outputs/androidTest-results/connected/ (gradle may have failed before producing results)."
+          fi
+
       - name: Enforce Android emulator instrumentation gate
         if: always()
         shell: bash
