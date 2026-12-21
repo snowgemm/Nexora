@@ -900,6 +900,15 @@ jobs:
           if [[ "$found" -eq 0 ]]; then
             echo "::error title=No test reports found::No connected test XML under apps/android/app/build/outputs/androidTest-results/connected/ (gradle may have failed before producing results)."
           fi
+          if command -v adb >/dev/null 2>&1 && adb get-state >/dev/null 2>&1; then
+            echo "::group::Crash logcat"
+            adb logcat -d -b crash -t 60 2>/dev/null | head -60 | sed 's/^/::error title=CrashBuffer::/' || true
+            adb logcat -d -s AndroidRuntime:E -t 60 2>/dev/null | head -60 | sed 's/^/::error title=AndroidRuntime::/' || true
+            adb logcat -d -s DEBUG:F -t 40 2>/dev/null | head -40 | sed 's/^/::error title=NativeDebug::/' || true
+            echo "::endgroup::"
+          else
+            echo "::error title=No adb::Emulator not reachable for crash logcat dump."
+          fi
 
       - name: Enforce Android emulator instrumentation gate
         if: always()
