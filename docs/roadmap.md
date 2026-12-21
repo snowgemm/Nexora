@@ -84,8 +84,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add metadata-only discovery for user-selected Bedrock world folders; it identifies level.dat + db/ and reads optional levelname.txt with a 4 KiB bound.
 - [x] Import/export Bedrock worlds as validated .mcworld archives through SAF; supported pack formats remain open.
 - [x] Add case-insensitive Bedrock world search and A–Z / Z–A sorting with unit tests.
-- [ ] Design RenderDragon Shader Compatibility Manager: version/renderer detection, verified loader capability matrix, shader-pack metadata and global activation workflow, performance warnings, and rollback. Importing a pack alone must not be reported as shader-runtime support.
-- [ ] Design native Bedrock mod support (LeviLamina-style `.so` modules): ABI/game-version/dependency validation, explicit trust and consent, per-instance isolation, safe disable/rollback, and crash diagnostics. Keep behavior/resource packs as a separate content type.
+- [x] Design RenderDragon Shader Compatibility Manager: version/renderer detection, verified loader capability matrix, shader-pack metadata and global activation workflow, performance warnings, and rollback. Importing a pack alone must not be reported as shader-runtime support. Recorded in [renderdragon-shader-manager.md](renderdragon-shader-manager.md).
+- [x] Design native Bedrock mod support (LeviLamina-style `.so` modules): ABI/game-version/dependency validation, explicit trust and consent, per-instance isolation, safe disable/rollback, and crash diagnostics. Keep behavior/resource packs as a separate content type. Recorded in [bedrock-native-mods.md](bedrock-native-mods.md).
 - [x] Implement provider-backed restore into a new SAF child folder with preflight validation and best-effort rollback for partial failures; external provider validation remains open.
 
 **Exit criteria:** tested on supported Android versions and devices; package installation remains OS-controlled.
