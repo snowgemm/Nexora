@@ -55,6 +55,13 @@ import com.snowgemm.nexora.packages.BedrockWorldArchive
 import com.snowgemm.nexora.packages.BedrockWorldScanner
 import com.snowgemm.nexora.packages.BedrockWorldSummary
 import com.snowgemm.nexora.core.NexoraNative
+import com.snowgemm.nexora.diagnostics.CrashReporter
+import com.snowgemm.nexora.diagnostics.DiagnosticsAppInfo
+import com.snowgemm.nexora.diagnostics.DiagnosticsCrashSummary
+import com.snowgemm.nexora.diagnostics.DiagnosticsDeviceInfo
+import com.snowgemm.nexora.diagnostics.DiagnosticsInput
+import com.snowgemm.nexora.diagnostics.DiagnosticsReport
+import com.snowgemm.nexora.diagnostics.DiagnosticsStorageInfo
 import com.snowgemm.nexora.formatBytes
 import com.snowgemm.nexora.saf.CreateDocumentContract
 import com.snowgemm.nexora.saf.CreateDocumentRequest
@@ -68,12 +75,14 @@ import com.snowgemm.nexora.saf.SafTreeGateway
 import com.snowgemm.nexora.ui.components.BedrockCard
 import com.snowgemm.nexora.ui.components.BedrockWorldsCard
 import com.snowgemm.nexora.ui.components.CoreCard
+import com.snowgemm.nexora.ui.components.DiagnosticsSection
 import com.snowgemm.nexora.ui.components.Header
 import com.snowgemm.nexora.ui.components.HeroCard
 import com.snowgemm.nexora.ui.components.FirstRunSetupCard
 import com.snowgemm.nexora.ui.components.OperationsCard
 import com.snowgemm.nexora.ui.components.RuntimePrototypeCard
 import com.snowgemm.nexora.ui.components.SectionLabel
+import com.snowgemm.nexora.ui.components.StorageAccessSection
 import com.snowgemm.nexora.ui.components.StorageCard
 import com.snowgemm.nexora.ui.components.UpdateSettingsCard
 import kotlinx.coroutines.CancellationException
@@ -146,6 +155,8 @@ internal fun NexoraApp(
     var worldScanStatus by remember { mutableStateOf<String?>(null) }
     var worldScanError by remember { mutableStateOf<String?>(null) }
     var activeWorldScanCancellation by remember { mutableStateOf<CancellationSignal?>(null) }
+    var diagnosticsStatus by remember { mutableStateOf<String?>(null) }
+    var diagnosticsError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -485,6 +496,62 @@ internal fun NexoraApp(
                     restoreDestinationPicker.launch(null)
                 }.onFailure { failure ->
                     operationError = failure.message ?: "Could not read the selected backup."
+                }
+            }
+        }
+    }
+
+    val diagnosticsPicker = rememberLauncherForActivityResult(CreateDocumentContract()) { selection ->
+        if (selection != null) {
+            diagnosticsStatus = null
+            diagnosticsError = null
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = DiagnosticsInput(
+                            generatedAtMs = System.currentTimeMillis(),
+                            app = DiagnosticsAppInfo(
+                                versionName = BuildConfig.VERSION_NAME,
+                                versionCode = BuildConfig.VERSION_CODE.toLong(),
+                                flavor = BuildConfig.FLAVOR,
+                                debug = BuildConfig.DEBUG
+                            ),
+                            device = DiagnosticsDeviceInfo(
+                                sdkInt = Build.VERSION.SDK_INT,
+                                release = Build.VERSION.RELEASE ?: "",
+                                manufacturer = Build.MANUFACTURER ?: "",
+                                model = Build.MODEL ?: "",
+                                abis = Build.SUPPORTED_ABIS?.toList() ?: emptyList()
+                            ),
+                            coreVersion = NexoraNative.coreVersionOrNull(),
+                            storage = DiagnosticsStorageInfo(
+                                libraryGrantPresent = readGrant(context) != null,
+                                worldsGrantPresent = readWorldsGrant(context) != null,
+                                setupGuideDismissed = isSetupGuideDismissed(context)
+                            ),
+                            lastOperationStatus = operationStatus,
+                            lastOperationError = operationError,
+                            crashReports = CrashReporter.reports(context).map { report ->
+                                DiagnosticsCrashSummary(
+                                    name = report.name,
+                                    sizeBytes = report.length(),
+                                    tail = CrashReporter.newestTail(report)
+                                )
+                            }
+                        )
+                        val json = DiagnosticsReport.build(input)
+                        val output = context.contentResolver
+                            .openOutputStream(selection.uri, "wt")
+                            ?: context.contentResolver.openOutputStream(selection.uri)
+                            ?: error("Could not open the selected file.")
+                        output.use { stream -> stream.write(json.toByteArray(Charsets.UTF_8)) }
+                    }
+                }
+                result.onSuccess {
+                    diagnosticsStatus = "Diagnostics report saved to the selected file."
+                }.onFailure { failure ->
+                    diagnosticsError = failure.message
+                        ?: "Could not write the diagnostics report."
                 }
             }
         }
@@ -1035,6 +1102,22 @@ internal fun NexoraApp(
                     )
                 }
                 NexoraTab.Settings -> {
+                    StorageAccessSection(
+                        libraryFolderGranted = readGrant(context) != null,
+                        worldsFolderGranted = readWorldsGrant(context) != null
+                    )
+                    DiagnosticsSection(
+                        status = diagnosticsStatus,
+                        error = diagnosticsError,
+                        onExport = {
+                            diagnosticsPicker.launch(
+                                CreateDocumentRequest(
+                                    displayName = "nexora-diagnostics-${System.currentTimeMillis()}.json",
+                                    mimeType = "application/json"
+                                )
+                            )
+                        }
+                    )
                     SectionLabel("FIRST-RUN SETUP")
                     Text(
                         text = "Review Minecraft detection, SAF folder access and your first backup setup.",

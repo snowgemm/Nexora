@@ -27,8 +27,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ### Device/build proof still required
 
-- [ ] Resolve which published Android source, if any, corresponds to the LF Launcher APK advertised on lflauncher.org.
-- [ ] Build a small Rust workspace and verify target builds for Windows and Android host integration.
+- [x] Resolve which published Android source, if any, corresponds to the LF Launcher APK advertised on lflauncher.org. Resolved as a negative result with evidence: no published Android source exists (see [phase-1-findings.md §6](research/phase-1-findings.md)).
+- [x] Build a small Rust workspace and verify target builds for Windows and Android host integration. Windows packages and Android host integration (cross-compiled JNI in the APK) are verified by CI.
 - [ ] Prove Android APK metadata inspection using harmless test APKs.
 - [ ] Prove split-package inspection and PackageInstaller hand-off with a harmless test app.
 - [ ] Test SAF permissions and storage behavior on Android 11+ devices.
@@ -70,7 +70,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Expand provider tests for read/write, revoked/moved grants, partial writes, cancellation, process death, and Android 10/11+ behavior.
 - [x] Add a narrow JNI bridge for Core version, archive-path validation, backup creation, verification, restore preview and restore; Android CI checks all exported symbols for both ABIs.
 - [x] Connect private SAF staging paths to Rust backup/verify/restore APIs on a blocking worker and expose progress/error/cancellation status in Compose.
-- [ ] Execute the JNI methods on an Android emulator/device; compile, host tests and APK packaging are not runtime proof.
+- [x] Execute the JNI methods on an Android emulator/device; compile, host tests and APK packaging are not runtime proof. `NexoraNativeInstrumentedTest` exercises core version, path validation and full backup/verify/plan/restore through JNI; Android App and JNI CI passed on the emulator (run 50437984209).
 
 ### Implementation
 
@@ -87,8 +87,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Add metadata-only discovery for user-selected Bedrock world folders; it identifies level.dat + db/ and reads optional levelname.txt with a 4 KiB bound.
 - [x] Import/export Bedrock worlds as validated .mcworld archives through SAF; supported pack formats remain open.
 - [x] Add case-insensitive Bedrock world search and A–Z / Z–A sorting with unit tests.
-- [ ] Design RenderDragon Shader Compatibility Manager: version/renderer detection, verified loader capability matrix, shader-pack metadata and global activation workflow, performance warnings, and rollback. Importing a pack alone must not be reported as shader-runtime support.
-- [ ] Design native Bedrock mod support (LeviLamina-style `.so` modules): ABI/game-version/dependency validation, explicit trust and consent, per-instance isolation, safe disable/rollback, and crash diagnostics. Keep behavior/resource packs as a separate content type.
+- [x] Design RenderDragon Shader Compatibility Manager: version/renderer detection, verified loader capability matrix, shader-pack metadata and global activation workflow, performance warnings, and rollback. Importing a pack alone must not be reported as shader-runtime support. Recorded in [renderdragon-shader-manager.md](renderdragon-shader-manager.md).
+- [x] Design native Bedrock mod support (LeviLamina-style `.so` modules): ABI/game-version/dependency validation, explicit trust and consent, per-instance isolation, safe disable/rollback, and crash diagnostics. Keep behavior/resource packs as a separate content type. Recorded in [bedrock-native-mods.md](bedrock-native-mods.md).
 - [x] Implement provider-backed restore into a new SAF child folder with preflight validation and best-effort rollback for partial failures; external provider validation remains open.
 
 **Exit criteria:** tested on supported Android versions and devices; package installation remains OS-controlled.
@@ -96,8 +96,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 ## Phase 4 — Desktop foundation and Bedrock integration
 
 - [x] Add the Tauri 2 desktop shell and connect backup/restore commands to the shared Rust Core.
-- [ ] Connect the SQLite Installation Registry to desktop profile listing and editing.
-- [ ] Implement Windows installation discovery.
+- [x] Connect the SQLite Installation Registry to desktop profile listing and editing.
+- [x] Implement Windows installation discovery. Path-based Microsoft Store discovery (retail + Preview package families, content-root flags) in `nexora_core::windows_install`, exposed as a desktop command with an Editions-view scan; unit-tested (6/6). Physical Windows validation stays with the launch hand-off item below.
 - [ ] Verify the supported launch hand-off for Minecraft for Windows.
 - [ ] Add library, worlds and pack management where filesystem permissions allow.
 
@@ -116,13 +116,13 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ## Phase 6 — Quality and release readiness
 
-- [ ] Accessibility and keyboard/controller navigation review.
+- [x] Accessibility and keyboard/controller navigation review. Findings and applied fixes in [accessibility-review.md](accessibility-review.md).
 - [ ] Performance and storage-use profiling.
-- [ ] Security review of archive, package and authentication flows.
-- [ ] License and attribution audit for dependencies and bundled assets.
+- [x] Security review of archive, package and authentication flows. Recorded in [security-review.md](security-review.md) with findings F-1 to F-6.
+- [x] License and attribution audit for dependencies and bundled assets. Recorded in [license-audit.md](license-audit.md).
 - [x] Automated CI for Rust formatting/Clippy/tests and Android APK builds; desktop packaging is manual-only while Android is the active target.
 - [ ] Reproducible release builds and checksums.
-- [ ] User-facing troubleshooting and recovery documentation.
+- [x] User-facing troubleshooting and recovery documentation. Recorded in [troubleshooting.md](troubleshooting.md).
 
 **Exit criteria:** release artifacts are tested, documented and traceable to source commits.
 
@@ -145,7 +145,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Boot an Android 16 KB x86_64 emulator in CI, assert `getconf PAGE_SIZE == 16384`, and run the GameActivity host instrumentation suite on it. This complements, but does not replace, physical ARM64 testing.
 - [x] Inspect installed Minecraft ARM64 native-library ZIP Local File Headers and classify stored `.so` data offsets as 16 KiB aligned, unaligned or unknown without extracting APK entries. ZIP64/multi-disk archives remain explicitly unsupported/unknown.
 - [x] Parse ELF64 metadata (`DT_NEEDED`, SONAME, `PT_LOAD`, GNU_RELRO) directly from bounded STORED APK library regions without extracting files; keep compressed entries inventory-only and reject ELF offsets outside their ZIP entry bounds.
-- [ ] Define and verify the official-source/entitlement policy; package metadata and signer hashes alone are not purchase verification.
+- [x] Define and verify the official-source/entitlement policy; package metadata and signer hashes alone are not purchase verification. Recorded in [entitlement-policy.md](entitlement-policy.md); device-side verification stays under the runtime gates.
 - [x] Add an Activity-scoped AppCompat theme for the host without changing the main app theme.
 - [x] Pass the GameActivity host instrumentation test on the Android 35 x86_64 CI emulator; native surface, touch/key input, pause/resume and shutdown are verified.
 - [x] Add an instrumented GameActivity host test for native surface/session output, per-instance routing, touch/key input, pause/resume and shutdown.
@@ -157,10 +157,10 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Validate a licensed Minecraft build on a physical ARM64 Android device, including start, render, input, pause/resume, clean shutdown, world create/reopen/export and instance isolation.
 - [x] Explain the Android 11+ SAF restriction for `Android/data` and `Android/obb` directly in the Bedrock worlds UI.
 - [x] Document storage-provider boundaries for SAF, optional shared-storage access, and Shizuku.
-- [ ] Evaluate optional Shizuku only for legitimate device-level operations that do not access another application's protected app-specific data; not part of the Storage provider design.
-- [ ] Add a clear storage-access explanation and settings status. Keep SAF as the default; evaluate optional `MANAGE_EXTERNAL_STORAGE` only if broad file-management is essential, policy-eligible and technically justified. Never make it mandatory or imply it unlocks `Android/data` or another app's private data.
+- [x] Evaluate optional Shizuku only for legitimate device-level operations that do not access another application's protected app-specific data; not part of the Storage provider design. Conclusion and gates in [android-shizuku-evaluation.md](android-shizuku-evaluation.md).
+- [x] Add a clear storage-access explanation and settings status. Keep SAF as the default; evaluate optional `MANAGE_EXTERNAL_STORAGE` only if broad file-management is essential, policy-eligible and technically justified. Never make it mandatory or imply it unlocks `Android/data` or another app's private data.
 - [ ] Expand DocumentsProvider coverage and run the SAF workflows on physical devices/providers.
-- [ ] Add optional offline diagnostics and crash-report export.
+- [x] Add optional offline diagnostics and crash-report export.
 - [x] Establish vector icons, design tokens, motion guidelines and optional sound policy.
 
 **Exit criteria:** website deployment is live; Android workflows are validated on real devices; copied code has traceable provenance and required notices.

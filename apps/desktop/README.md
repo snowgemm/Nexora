@@ -9,6 +9,7 @@ Nexora Desktop is a Tauri 2 application connected to the shared Rust Core for lo
 - Preview restore into a new folder and explicitly confirm the operation.
 - Run filesystem-intensive work on a blocking worker so the UI event loop remains responsive.
 - Refuse existing restore destinations; no existing files are overwritten.
+- Browse, create, edit and remove installation profiles in the local SQLite registry. The registry stores metadata only; profile locations are opaque references that are never opened, and deleting a profile deletes only its registry row.
 
 Java/Bedrock installation discovery, account authentication, runtime management and game launch are not implemented yet. The desktop backup workflow is not a Minecraft launcher runtime.
 

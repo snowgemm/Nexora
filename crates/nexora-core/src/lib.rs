@@ -10,6 +10,7 @@ pub mod digest;
 pub mod model;
 pub mod provider;
 pub mod storage;
+pub mod windows_install;
 
 pub use archive::{
     ArchiveEntryInfo, ArchiveEntryKind, ArchiveError, ArchiveExtractionReport, ArchiveInspection,
@@ -34,4 +35,8 @@ pub use provider::{
 pub use storage::{
     OperationId, OperationIdError, OperationKind, OperationRecord, OperationStatus, Storage,
     StorageError,
+};
+pub use windows_install::{
+    PREVIEW_PACKAGE_FAMILY, RETAIL_PACKAGE_FAMILY, StoreEdition, StoreMinecraftInstall,
+    discover_store_minecraft,
 };

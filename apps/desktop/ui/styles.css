@@ -135,3 +135,44 @@ h2 { margin: 0; color: #e9eef5; font-size: 19px; letter-spacing: -.02em; }
   .backup-card { min-height: 0; }
   .backup-card p { min-height: 0; }
 }
+
+/* Library — SQLite installation registry */
+.library-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 13px; align-items: start; }
+.library-list-pane, .profile-form { padding: 20px; border: 1px solid #2a3a50; border-radius: 10px; background: #151f30; }
+.pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.pane-heading h2 { font-size: 15px; }
+.profile-list { display: grid; gap: 10px; }
+.profile-row { display: grid; gap: 6px; width: 100%; padding: 14px 15px; border: 1px solid #2a3a50; border-radius: 8px; background: #111a28; color: inherit; text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
+.profile-row:hover { border-color: #40546f; background: #16202f; }
+.profile-row.is-selected { border-color: #8d7446; background: #1d2433; }
+.profile-row:focus-visible { outline: 2px solid #e7bf70; outline-offset: 3px; }
+.profile-row-title { color: #e8edf4; font-size: 13px; font-weight: 700; }
+.profile-row-id { color: #7f8fa5; font-size: 10px; letter-spacing: .04em; overflow-wrap: anywhere; }
+.profile-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.profile-row-meta { color: #93a2b6; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.profile-empty { margin: 4px 0; padding: 16px; border: 1px dashed #33445c; border-radius: 8px; color: #8d9cb1; font-size: 11px; text-align: center; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+.field-cell { display: grid; align-content: start; }
+.form-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 6px; }
+.action-danger { border-color: #6b3a3a; background: #3a2424; color: #eaa9a2; }
+.action-danger:hover:not(:disabled) { border-color: #8c4a4a; background: #472b2b; }
+.library-feedback { margin-top: 16px; padding: 17px 19px; border: 1px solid #2d4057; border-radius: 9px; background: #141e2e; }
+.library-feedback .feedback-heading { display: flex; align-items: center; gap: 10px; color: #e6edf6; font-size: 12px; }
+@media (max-width: 1100px) {
+  .library-layout { grid-template-columns: 1fr; }
+}
+
+/* Accessibility */
+.skip-link { position: absolute; top: -60px; left: 16px; z-index: 20; padding: 10px 14px; border: 1px solid #8d7446; border-radius: 8px; background: #242b34; color: #f3d18d; font-size: 12px; font-weight: 700; text-decoration: none; transition: top .12s ease; }
+.skip-link:focus { top: 12px; }
+.skip-link:focus-visible { outline: 2px solid #e7bf70; outline-offset: 3px; }
+.nav-item:focus-visible { outline: 2px solid #e7bf70; outline-offset: 3px; }
+main:focus { outline: none; }
+
+.discovery-block { margin-top: 26px; }
+.discovery-list { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.discovery-item { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid #2a3a50; border-radius: 9px; background: #151f30; }
+.discovery-item strong { color: #e8edf4; font-size: 13px; }
+.discovery-family { color: #9dc8c0; font-size: 11px; }
+.discovery-path { color: #98a8bd; font-size: 11px; overflow-wrap: anywhere; }
+.discovery-flags { color: #7f8fa5; font-size: 11px; }
