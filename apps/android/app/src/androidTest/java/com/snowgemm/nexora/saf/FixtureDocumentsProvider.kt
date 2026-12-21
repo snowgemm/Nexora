@@ -356,7 +356,7 @@ class FixtureDocumentsProvider : DocumentsProvider() {
             val deadline = SystemClock.elapsedRealtime() + 5_000L
             while (
                 targetContext.checkUriPermission(treeUri, pid, uid, modeFlags) !=
-                    android.content.PackageManager.PERMISSION_GRANTED
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
                 if (SystemClock.elapsedRealtime() >= deadline) {
                     throw IllegalStateException("fixture tree grant did not complete for $treeUri")
