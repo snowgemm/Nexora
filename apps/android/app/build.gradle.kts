@@ -140,6 +140,10 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("junit:junit:4.13.2")
+    // The provider host process (com.*.debug.test) loads ONLY the test APK, so its
+    // Kotlin classes need kotlin-stdlib packaged in the test APK itself — relying on
+    // the app APK's copy is not enough there (NoClassDefFoundError: Intrinsics).
+    androidTestImplementation(kotlin("stdlib"))
 }
 
 
