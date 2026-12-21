@@ -930,18 +930,24 @@ jobs:
             find apps/android/app/build/outputs -maxdepth 3 -type d 2>/dev/null | head -20 | sed 's|^|::error title=ApkDir::|' || true
             exit 0
           fi
+          DEXDUMP="$(find "${ANDROID_HOME:-/opt/android-sdk}/build-tools" -name dexdump -type f 2>/dev/null | sort -V | tail -1)"
+          echo "::error title=ApkDex::dexdump=${DEXDUMP:-MISSING}"
           for apk in "${APKS[@]}"; do
             DEX_LIST="$(unzip -Z1 "$apk" 2>/dev/null | grep -E 'classes.*\.dex' | tr '\n' ' ' || true)"
             STD=0
             CLN=0
             FIX=0
+            STDDEF=0
             for d in $DEX_LIST; do
               unzip -p "$apk" "$d" > /tmp/nexora-one.dex 2>/dev/null || true
+              # String references appear whenever any Kotlin class mentions Intrinsics;
+              # only dexdump's "Class descriptor" lines mean the class is DEFINED here.
               if grep -aq 'kotlin/jvm/internal/Intrinsics' /tmp/nexora-one.dex; then STD=1; fi
+              if [[ -n "$DEXDUMP" ]] && "$DEXDUMP" /tmp/nexora-one.dex 2>/dev/null | grep -q "Class descriptor  : 'Lkotlin/jvm/internal/Intrinsics;'"; then STDDEF=1; fi
               if grep -aq 'SafCleanupTestProvider' /tmp/nexora-one.dex; then CLN=1; fi
               if grep -aq 'FixtureDocumentsProvider' /tmp/nexora-one.dex; then FIX=1; fi
             done
-            echo "::error title=ApkDex::$apk dex=[$DEX_LIST] kotlin_Intrinsics=$STD cleanup=$CLN fixture=$FIX (1=present)"
+            echo "::error title=ApkDex::$apk dex=[$DEX_LIST] intrinsics_string=$STD intrinsics_defined=$STDDEF cleanup=$CLN fixture=$FIX (1=present)"
           done
           exit 0
 
