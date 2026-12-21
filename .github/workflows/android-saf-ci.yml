@@ -921,23 +921,25 @@ jobs:
         if: always() && steps.emulator_test.outcome == 'failure'
         shell: bash
         run: |
+          set +e
           if ! command -v adb >/dev/null 2>&1 || ! adb get-state >/dev/null 2>&1; then
             echo "::error title=No adb::Emulator not reachable for APK inspection."
             exit 0
           fi
           for pkg in com.snowgemm.nexora.debug.test com.snowgemm.nexora.debug; do
-            PATH_LINE="$(adb shell pm path "$pkg" 2>/dev/null | head -1 | tr -d '\r')"
+            PATH_LINE="$(adb shell pm path "$pkg" 2>/dev/null | head -1 | tr -d '\r' || true)"
             APK="${PATH_LINE#package:}"
             if [[ -z "$APK" ]]; then
               echo "::error title=ApkPath::$pkg is not installed"
               continue
             fi
+            rm -f /tmp/nexora-inspect.apk
             adb pull "$APK" "/tmp/nexora-inspect.apk" >/dev/null 2>&1 || true
             if [[ ! -s /tmp/nexora-inspect.apk ]]; then
               echo "::error title=ApkPath::pull failed for $pkg ($APK)"
               continue
             fi
-            DEX_LIST="$(unzip -Z1 /tmp/nexora-inspect.apk 2>/dev/null | grep -E 'classes.*\.dex' | tr '\n' ' ')"
+            DEX_LIST="$(unzip -Z1 /tmp/nexora-inspect.apk 2>/dev/null | grep -E 'classes.*\.dex' | tr '\n' ' ' || true)"
             STD=0
             CLN=0
             FIX=0
@@ -948,7 +950,9 @@ jobs:
               if grep -aq 'FixtureDocumentsProvider' /tmp/nexora-one.dex; then FIX=1; fi
             done
             echo "::error title=ApkDex::$pkg dex=[$DEX_LIST] kotlin_Intrinsics=$STD cleanup=$CLN fixture=$FIX (1=present)"
+            adb shell dumpsys package "$pkg" 2>/dev/null | grep -E 'versionCode|lastUpdateTime' | head -4 | sed "s|^|::error title=ApkInfo::$pkg |" || true
           done
+          exit 0
 
       - name: Dump crash logcat (temporary debug)
         if: always() && steps.emulator_test.outcome == 'failure'
