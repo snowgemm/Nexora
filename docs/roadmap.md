@@ -25,7 +25,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ### Device/build proof still required
 
-- [ ] Resolve which published Android source, if any, corresponds to the LF Launcher APK advertised on lflauncher.org.
+- [x] Resolve which published Android source, if any, corresponds to the LF Launcher APK advertised on lflauncher.org. Resolved as a negative result with evidence: no published Android source exists (see [phase-1-findings.md §6](research/phase-1-findings.md)).
 - [x] Build a small Rust workspace and verify target builds for Windows and Android host integration. Windows packages and Android host integration (cross-compiled JNI in the APK) are verified by CI.
 - [ ] Prove Android APK metadata inspection using harmless test APKs.
 - [ ] Prove split-package inspection and PackageInstaller hand-off with a harmless test app.

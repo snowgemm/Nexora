@@ -21,7 +21,7 @@ No code has been copied from either reference project.
 - Its source structure uses Tauri 2, React, TypeScript, and a Rust backend. The Cargo manifest targets Rust 2021 and includes Tauri 2, Tokio, Serde, HTTP, archive, and Windows API dependencies.
 - The README describes a Windows-first desktop launcher, Java versions/loaders, profile management, authentication, and Bedrock support. The Rust manifest's Windows-specific dependencies reinforce that this source tree is desktop/Windows-oriented.
 - The visible repository history contained two commits, dated 2026-05-11 and 2026-05-12. This is not enough evidence to describe the public source as a mature, actively maintained cross-platform implementation.
-- The LF Launcher website [lflauncher.org](https://lflauncher.org/en/download) advertises Windows x86-64 and Android ARM64/ARMv7 downloads. However, I could not verify that the Android APK advertised there is built from a corresponding published Android source tree. The public repository inspected above is named LF-Launcher-PC; its relationship to the separate lflauncher.org downloads must be confirmed before relying on its Android implementation.
+- The LF Launcher website [lflauncher.org](https://lflauncher.org/en/download) advertises Windows x86-64 and Android ARM64/ARMv7 downloads. However, I could not verify that the Android APK advertised there is built from a corresponding published Android source tree. The public repository inspected above is named LF-Launcher-PC; its relationship to the separate lflauncher.org downloads must be confirmed before relying on its Android implementation. → **Resolved 2026-12-21: no published Android source corresponds to the advertised APK — see section 6.**
 
 **What Nexora should learn:** Tauri/Rust command boundaries, profile-oriented UI, version metadata, asynchronous download jobs, and a modular desktop backend.
 
@@ -133,6 +133,22 @@ The source/documentation review is not a substitute for device testing. The foll
 4. Verify Bedrock content directory access and world/pack import/export without requesting broad storage access.
 5. Verify licensed Minecraft Bedrock detection/launch hand-off on a real Android device.
 6. Verify Microsoft Store/GDK/UWP Bedrock detection and activation on Windows.
-7. Identify the exact public Android source, if any, corresponding to the LF Launcher APK advertised on lflauncher.org.
+7. ~~Identify the exact public Android source, if any, corresponding to the LF Launcher APK advertised on lflauncher.org.~~ Resolved 2026-12-21: none exists publicly — see section 6.
 
 Until these tests pass, platform support must remain labeled as planned or unverified.
+
+## 6. Resolution: LF Launcher Android source (2026-12-21)
+
+**Result: negative — no published Android source can be tied to the lflauncher.org APK as of this date.** Evidence:
+
+- The website source itself (`Danchoimod/lflauncher_website`, Next.js, last push 2026-05-03) renders the Android download button (`v1.0.0-stable`, ARM64/v7a) with **no `href` or click handler** — the live download page links to no repository, release, or file.
+- The project's mirrored site repository (`Danchoimod/LastFomLauncher`, README for `lflauncher.vercel.app`) advertised the Android APK as built from `github.com/Danchoimod/LF-Launcher` — GPL-3.0, Kotlin + Jetpack Compose, MVVM, derived from the "Origin Client" project — with releases named `LF-Launcher-v<version>.apk`.
+- Both `Danchoimod/LF-Launcher` and `Danchoimod/LastFomLauncher` now return HTTP 404 through the GitHub API, and `git ls-remote` reports "Repository not found". The old `Danchoimod/lflauncher-pc` name is likewise gone; it was renamed to the surviving [`Danchoimod/LF-Launcher-PC`](https://github.com/Danchoimod/LF-Launcher-PC) (Windows, GPL-3.0, already inspected in section 1).
+- The `Danchoimod` account still exists (34 public repositories). GitHub repository searches by name and by the site's own description found **no surviving fork** of the deleted Android tree. The account's `LeviLaunchroid` repository is only a fork of LiteLDev/LeviLauncher-Android — a different project under Apache-2.0.
+
+**Consequences:**
+
+- Treat the lflauncher.org Android APK as an **unverifiable binary distribution with no corresponding published source**. Its provenance, behavior, and licensing cannot be confirmed from GitHub today.
+- Do not infer anything about the Android APK from `LF-Launcher-PC`; the surviving PC tree is Windows-only (section 1) and the Android repository that shared its branding is gone.
+- The historical GPL-3.0/Origin-Client derivation claim applies only to the deleted tree; it is not a license obligation on Nexora, but it is also not usable as reuse material because the source no longer exists.
+- Re-run this check (GitHub repository search + website source inspection) if the project republishes an Android repository.
