@@ -178,7 +178,7 @@ internal class ApkPackageInspector(
             info.signatures.orEmpty().toList()
         }
         return signatures.mapTo(LinkedHashSet()) { certificate ->
-            sha256(certificate.toByteArray())
+            CertificateFingerprint.sha256(certificate.toByteArray())
         }
     }
 
@@ -195,7 +195,7 @@ internal class ApkPackageInspector(
             info.signatures.orEmpty().toList()
         }
         return currentSigners.mapTo(LinkedHashSet()) { signer ->
-            sha256(signer.toByteArray())
+            CertificateFingerprint.sha256(signer.toByteArray())
         }
     }
 
@@ -220,7 +220,7 @@ internal class ApkPackageInspector(
                 verifiedInfo.signingCertificateHistory.orEmpty().toList()
             }
             val fingerprints = signatures.mapTo(LinkedHashSet()) { signature ->
-                sha256(signature.toByteArray())
+                CertificateFingerprint.sha256(signature.toByteArray())
             }
             VerificationResult(
                 status = ApkSignatureVerification.VERIFIED_BY_ANDROID,
@@ -337,15 +337,16 @@ internal object InstalledPackageSigner {
             throw IOException("Android did not expose the current Minecraft signing certificate.")
         }
         return signers.mapTo(LinkedHashSet()) { signer ->
-            MessageDigest.getInstance("SHA-256")
-                .digest(signer.toByteArray())
-                .toHex()
+            CertificateFingerprint.sha256(signer.toByteArray())
         }
     }
 }
 
-private fun sha256(bytes: ByteArray): String =
-    MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+internal object CertificateFingerprint {
+    /** Canonical uppercase SHA-256 encoding shared by APK and installed-package inspection. */
+    fun sha256(certificateBytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(certificateBytes).toHex()
+}
 
 private fun ByteArray.toHex(): String = joinToString("") { byte ->
     "%02X".format(Locale.ROOT, byte.toInt() and 0xFF)

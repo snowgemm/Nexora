@@ -12,7 +12,6 @@ on:
       - "apps/android/**"
       - "scripts/build-android-native.sh"
       - ".github/workflows/android-saf-ci.yml"
-      - ".github/workflows/publish-releases.yml"
   pull_request:
     branches: [main]
     paths:
@@ -23,7 +22,6 @@ on:
       - "apps/android/**"
       - "scripts/build-android-native.sh"
       - ".github/workflows/android-saf-ci.yml"
-      - ".github/workflows/publish-releases.yml"
   workflow_dispatch:
 
 permissions:

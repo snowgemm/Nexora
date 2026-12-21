@@ -293,7 +293,7 @@ class FixtureDocumentsProvider : DocumentsProvider() {
     }
 
     companion object {
-        const val AUTHORITY = "com.snowgemm.nexora.test.saf"
+        const val AUTHORITY = "com.snowgemm.nexora.test.saf.fixture"
         private const val ROOT_ID_PREFIX = "root-"
         private const val FAILED_WRITE_DIRECTORY_PREFIX = "Nexora Failed-"
         private const val AVAILABLE_BYTES = 128L * 1024 * 1024

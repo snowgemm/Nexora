@@ -1,5 +1,7 @@
 # Nexora Roadmap
 
+**Public status dashboard:** [Nexora Roadmap & Project Status](../website/roadmap.html). This page is the reader-friendly overview; this document remains the detailed engineering checklist.
+
 This roadmap is staged to reduce platform risk. Items are goals until implemented and tested.
 
 ## Phase 0 — Repository foundation
@@ -64,7 +66,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 - [x] Define the SAF permission, URI, staging, provider-failure, and Android-version boundary in [docs/android-saf.md](android-saf.md).
 - [x] Add the initial `apps/android/saf` Kotlin library with tree/file picker contracts, persisted URI grants, bounded tree/document staging, portable path validation, backup export, unit tests, and Android Gradle CI.
-- [ ] Add a local DocumentsProvider test harness and instrumented tests for read/write, revoked/moved grants, partial writes, cancellation, process death, and Android 10/11+ behavior.
+- [x] Add a local DocumentsProvider test harness and an instrumented check that picker-created empty export documents can be deleted.
+- [ ] Expand provider tests for read/write, revoked/moved grants, partial writes, cancellation, process death, and Android 10/11+ behavior.
 - [x] Add a narrow JNI bridge for Core version, archive-path validation, backup creation, verification, restore preview and restore; Android CI checks all exported symbols for both ABIs.
 - [x] Connect private SAF staging paths to Rust backup/verify/restore APIs on a blocking worker and expose progress/error/cancellation status in Compose.
 - [ ] Execute the JNI methods on an Android emulator/device; compile, host tests and APK packaging are not runtime proof.
@@ -156,7 +159,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Document storage-provider boundaries for SAF, optional shared-storage access, and Shizuku.
 - [x] Evaluate optional Shizuku only for legitimate device-level operations that do not access another application's protected app-specific data; not part of the Storage provider design. Conclusion and gates in [android-shizuku-evaluation.md](android-shizuku-evaluation.md).
 - [x] Add a clear storage-access explanation and settings status. Keep SAF as the default; evaluate optional `MANAGE_EXTERNAL_STORAGE` only if broad file-management is essential, policy-eligible and technically justified. Never make it mandatory or imply it unlocks `Android/data` or another app's private data.
-- [ ] Add a DocumentsProvider test harness and physical-device SAF validation.
+- [ ] Expand DocumentsProvider coverage and run the SAF workflows on physical devices/providers.
 - [x] Add optional offline diagnostics and crash-report export.
 - [x] Establish vector icons, design tokens, motion guidelines and optional sound policy.
 

@@ -1,10 +1,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <activity
+            android:name="com.snowgemm.nexora.saf.SafUriGrantActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <provider
             android:name="com.snowgemm.nexora.saf.FixtureDocumentsProvider"
-            android:authorities="com.snowgemm.nexora.test.saf"
+            android:authorities="com.snowgemm.nexora.test.saf.fixture"
             android:exported="true"
             android:grantUriPermissions="true">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+        <provider
+            android:name="com.snowgemm.nexora.saf.SafCleanupTestProvider"
+            android:authorities="com.snowgemm.nexora.test.saf"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter>
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>

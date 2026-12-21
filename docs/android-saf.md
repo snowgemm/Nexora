@@ -1,6 +1,6 @@
 # Android Storage Access Framework Integration Contract
 
-**Status:** the Compose app, Kotlin SAF staging/export, JNI backup APIs, and provider-backed new-directory restore path are implemented. Rust JNI handles create, verify, preview, and filesystem restore. Kotlin handles SAF staging and writes a new SAF folder with best-effort rollback. Local DocumentsProvider instrumentation and physical-device execution remain pending.  
+**Status:** the Compose app, Kotlin SAF staging/export, JNI backup APIs, and provider-backed new-directory restore path are implemented. Rust JNI handles create, verify, preview, and filesystem restore. Kotlin handles SAF staging and writes a new SAF folder with best-effort rollback. A focused local DocumentsProvider test covers cleanup of an unstarted export document; broader provider and physical-device validation remain pending.
 **Reviewed:** 2026-11-30.
 
 This document defines the Android storage boundary for Nexora. `apps/android/app` is the Compose application shell. `apps/android/saf` implements picker contracts, persisted URI grants, bounded tree/document staging into private cache, portable-name checks, backup export, and provider-backed restore into a new child directory. `NexoraOperations` connects those operations to the Rust backup engine through private filesystem paths. This is not yet a Minecraft launcher or a claim that Bedrock app-private world access is complete.
@@ -15,8 +15,9 @@ Implemented in `apps/android/saf`:
 - SAF restore export into a newly-created child directory, with preflight validation and best-effort deletion of documents created by a failed operation.
 - Entry, file-count, per-file, total-byte, depth, and free-space-reserve limits; cancellation checks; duplicate/case-collision and reserved-path rejection.
 - JVM unit tests for portable paths, transfer budgets, progress, cancellation, and limit validation; Android SDK/Gradle CI builds and tests the library.
+- Android emulator instrumentation that uses a local DocumentsProvider to verify deletion of an empty output document created by the picker.
 
-Implemented outside this library: Compose backup/verify/restore controls, `NexoraOperations`, JNI Core create/verify/plan/restore methods, and a Bedrock world metadata scanner that uses this library's tree listing boundary. Not implemented yet: local DocumentsProvider instrumentation tests, process-death/low-storage device validation, and physical-device/provider matrix.
+Implemented outside this library: Compose backup/verify/restore controls, `NexoraOperations`, JNI Core create/verify/plan/restore methods, and a Bedrock world metadata scanner that uses this library's tree listing boundary. Not implemented yet: broader DocumentsProvider instrumentation for revoked/moved grants and partial writes, process-death/low-storage device validation, and physical-device/provider matrix.
 
 ## 1. Decision
 
@@ -54,6 +55,7 @@ Use DocumentsContract.buildDocumentUriUsingTree and buildChildDocumentsUriUsingT
 - Export a new archive with ACTION_CREATE_DOCUMENT.
 - Use ContentResolver.openInputStream / openOutputStream (or file descriptors when required by the provider).
 - Treat provider errors, null streams, partial writes, and revoked grants as normal recoverable failures.
+- If generation or staging fails before the export gateway opens the selected output, attempt to delete the empty document created by ACTION_CREATE_DOCUMENT. Once writing starts, report whether provider cleanup succeeded.
 
 Persistable access is not permanent ownership: moving or deleting a document can invalidate a stored URI grant.
 
@@ -121,7 +123,7 @@ The JNI calls are synchronous and must run on `Dispatchers.IO`. SAF transfer sta
 ## 7. Required validation before shipping
 
 - Unit-test path validation, duplicate handling, bounded stream limits, progress, cancellation, workspace preflight, and limit validation. Provider cleanup and partial-write behavior still need instrumentation tests.
-- Instrumented tests with a local DocumentsProvider for read-only, write-only, revoked, moved, deleted, virtual-document, create, partial-write, and cleanup cases.
+- Instrumented tests with a local DocumentsProvider for read-only, write-only, revoked, moved, deleted, virtual-document, create, and partial-write cases. A focused test already covers cleanup of an unstarted export document.
 - Test on Android 10 and Android 11+ to verify the documented tree restrictions.
 - Test low-storage conditions and process death during staging and restore.
 - Verify that failed provider restores never overwrite pre-existing user documents.

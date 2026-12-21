@@ -19,7 +19,6 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -38,8 +37,10 @@ jobs:
           RUN_SHA="$(jq -r '.head_sha' <<< "$RUN_JSON")"
           RUN_CONCLUSION="$(jq -r '.conclusion' <<< "$RUN_JSON")"
           RUN_EVENT="$(jq -r '.event' <<< "$RUN_JSON")"
-          if [[ "$RUN_SHA" != "$TARGET_SHA" || "$RUN_CONCLUSION" != "success" || "$RUN_EVENT" != "push" ]]; then
-            echo "::error::The source Android workflow run does not match the publishing request."
+          RUN_REPOSITORY="$(jq -r '.head_repository.full_name // empty' <<< "$RUN_JSON")"
+          if [[ "$RUN_SHA" != "$TARGET_SHA" || "$RUN_CONCLUSION" != "success" || \
+                "$RUN_EVENT" != "push" || "$RUN_REPOSITORY" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::The source Android workflow run does not match the publishing request or belongs to another repository."
             exit 1
           fi
 
@@ -54,20 +55,82 @@ jobs:
           fi
 
           if [[ "$CURRENT_SHA" != "$TARGET_SHA" ]]; then
-            echo "::notice::Skipping stale Android build $TARGET_SHA; current ref points to $CURRENT_SHA."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            if [[ "$HEAD_BRANCH" != "main" ]]; then
+              echo "::notice::Skipping stale version-tagged Android build $TARGET_SHA; ref now points to $CURRENT_SHA."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            # A newer website-only commit must not invalidate an already-tested APK.
+            # Never publish if Android source, build configuration, Rust core or CI inputs changed.
+            COMPARE_JSON="$(gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...$CURRENT_SHA")"
+            COMPARE_STATUS="$(jq -r '.status // "unknown"' <<< "$COMPARE_JSON")"
+            DIFF_FILE_COUNT="$(jq '.files | length' <<< "$COMPARE_JSON")"
+            if [[ "$COMPARE_STATUS" != "ahead" || "$DIFF_FILE_COUNT" -ge 300 ]]; then
+              echo "::notice::Skipping stale Android build; the main ref diverged or the diff is too large to validate safely."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            CHANGED_PATHS="$(jq -r '.files[]? | .filename, (.previous_filename // empty)' <<< "$COMPARE_JSON")"
+            UNSAFE_PATHS="$(printf '%s\n' "$CHANGED_PATHS" | grep -Ev '^(website/|\.github/workflows/pages\.yml$)' || true)"
+            if [[ -n "$UNSAFE_PATHS" ]]; then
+              echo "::notice::Skipping stale Android build because Android-relevant paths changed after it was built:"
+              printf '%s\n' "$UNSAFE_PATHS"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "::notice::Main advanced only through website or Pages workflow files; the Android artifact remains based on verified commit $TARGET_SHA."
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
-      - name: Download Android build artifacts
+      - name: Download only the selected channel release artifacts
         if: steps.source.outputs.publish == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p downloaded
-          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir downloaded
-          test -n "$(find downloaded -type f -print -quit)"
+
+          if [[ "$HEAD_BRANCH" == "main" ]]; then
+            CHANNEL_KEY="nightly"
+          else
+            CHANNEL_KEY="stable"
+          fi
+
+          ARTIFACTS=(
+            "nexora-$CHANNEL_KEY-arm64-v8a-$TARGET_SHA"
+            "nexora-$CHANNEL_KEY-x86_64-$TARGET_SHA"
+            "nexora-$CHANNEL_KEY-update-manifest-$TARGET_SHA"
+          )
+
+          downloaded_ok=false
+          for attempt in 1 2 3 4; do
+            rm -rf downloaded
+            mkdir -p downloaded
+            args=()
+            for artifact in "${ARTIFACTS[@]}"; do
+              args+=(--name "$artifact")
+            done
+
+            if gh run download "$SOURCE_RUN_ID" \
+              --repo "$GITHUB_REPOSITORY" \
+              --dir downloaded \
+              "${args[@]}" &&
+              [[ -n "$(find downloaded -type f -print -quit)" ]]; then
+              downloaded_ok=true
+              break
+            fi
+
+            if [[ "$attempt" -eq 4 ]]; then
+              echo "::error::Could not download the three required $CHANNEL_KEY release artifacts after four attempts."
+              exit 1
+            fi
+
+            echo "::warning::Artifact storage download failed (attempt $attempt/4); retrying with only the required channel assets."
+            sleep "$((attempt * 10))"
+          done
+
+          test "$downloaded_ok" = true
 
       - name: Validate and assemble Android release assets
         if: steps.source.outputs.publish == 'true'

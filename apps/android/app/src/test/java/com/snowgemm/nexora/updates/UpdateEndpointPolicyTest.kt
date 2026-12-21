@@ -62,6 +62,23 @@ class UpdateEndpointPolicyTest {
     }
 
     @Test
+    fun acceptsOnlyTheCanonicalNexoraReleasePage() {
+        val uri = UpdateEndpointPolicy.requireReleasePage(
+            "https://github.com/snowgemm/Nexora/releases/tag/nightly",
+            "nightly"
+        )
+        assertEquals("github.com", uri.host)
+    }
+
+    @Test(expected = IOException::class)
+    fun rejectsNonCanonicalReleasePages() {
+        UpdateEndpointPolicy.requireReleasePage(
+            "https://github.com/someone-else/Nexora/releases/tag/nightly",
+            "nightly"
+        )
+    }
+
+    @Test
     fun resolvesOnlyTrustedRedirectDestinations() {
         val from = URI("https://github.com/snowgemm/Nexora/releases/download/nightly/app.apk")
         val next = UpdateEndpointPolicy.resolveRedirect(

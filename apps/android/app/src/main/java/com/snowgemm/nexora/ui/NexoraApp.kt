@@ -48,6 +48,7 @@ import com.snowgemm.nexora.runtime.BedrockRuntimeActivity
 import com.snowgemm.nexora.packages.ApkInstallPermissionRequiredException
 import com.snowgemm.nexora.packages.ApkInstallStatusContract
 import com.snowgemm.nexora.packages.ApkInstallUiResult
+import com.snowgemm.nexora.packages.BedrockAppLauncher
 import com.snowgemm.nexora.packages.BedrockInstallationDetector
 import com.snowgemm.nexora.packages.BedrockInstallationStatus
 import com.snowgemm.nexora.packages.BedrockWorldArchive
@@ -67,6 +68,7 @@ import com.snowgemm.nexora.saf.CreateDocumentRequest
 import com.snowgemm.nexora.saf.PickDocumentContract
 import com.snowgemm.nexora.saf.PickDocumentsContract
 import com.snowgemm.nexora.saf.PickTreeContract
+import com.snowgemm.nexora.saf.SafDocumentGateway
 import com.snowgemm.nexora.saf.SafPersistedGrant
 import com.snowgemm.nexora.saf.SafPickerSelection
 import com.snowgemm.nexora.saf.SafTreeGateway
@@ -137,6 +139,7 @@ internal fun NexoraApp(
     var bedrockStatus by remember { mutableStateOf<BedrockInstallationStatus?>(null) }
     var isCheckingBedrock by remember { mutableStateOf(false) }
     var bedrockCheckError by remember { mutableStateOf<String?>(null) }
+    var bedrockLaunchError by remember { mutableStateOf<String?>(null) }
     var isInspectingBedrockSource by remember { mutableStateOf(false) }
     var bedrockSourceStatus by remember { mutableStateOf<String?>(null) }
     var bedrockSourceError by remember { mutableStateOf<String?>(null) }
@@ -208,6 +211,20 @@ internal fun NexoraApp(
             completedSummary?.let { summary -> onCompleted?.invoke(summary) }
         }
         return true
+    }
+
+    fun discardUnstartedExport(
+        selection: SafPickerSelection,
+        reportCleanupFailure: () -> Unit
+    ) {
+        scope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                runCatching {
+                    SafDocumentGateway(context).deleteUnstartedExportDocument(selection)
+                }.getOrDefault(false)
+            }
+            if (!deleted) reportCleanupFailure()
+        }
     }
 
     val folderPicker = rememberLauncherForActivityResult(PickTreeContract()) { selection ->
@@ -325,6 +342,9 @@ internal fun NexoraApp(
             val saved = readGrant(context)
             if (saved == null) {
                 operationError = "Choose a source folder before creating a backup."
+                discardUnstartedExport(destination) {
+                    operationError = "The backup could not start; an empty destination file may remain."
+                }
             } else {
                 val sourceGrant = SafPersistedGrant(saved.first, saved.second, isTree = true)
                 val started = startOperation("Preparing backup…") { onStatus, cancellationSignal ->
@@ -338,7 +358,12 @@ internal fun NexoraApp(
                         cancellationSignal = cancellationSignal
                     )
                 }
-                if (!started) operationError = "Another operation is already running."
+                if (!started) {
+                    operationError = "Another operation is already running."
+                    discardUnstartedExport(destination) {
+                        operationError = "The backup could not start; an empty destination file may remain."
+                    }
+                }
             }
         }
     }
@@ -618,10 +643,18 @@ internal fun NexoraApp(
     val worldExportPicker = rememberLauncherForActivityResult(CreateDocumentContract()) { destination ->
         val world = pendingWorldExport
         pendingWorldExport = null
-        if (destination != null && world != null) {
+        if (destination != null && world == null) {
+            worldsFolderError = "The world selection expired; choose the world again to export it."
+            discardUnstartedExport(destination) {
+                worldsFolderError = "The world selection expired; an empty destination file may remain."
+            }
+        } else if (destination != null && world != null) {
             val saved = readWorldsGrant(context)
             if (saved == null) {
                 worldsFolderError = "The Minecraft worlds folder is no longer connected."
+                discardUnstartedExport(destination) {
+                    worldsFolderError = "The worlds folder is unavailable; an empty destination file may remain."
+                }
             } else {
                 val worldsGrant = SafPersistedGrant(
                     uriString = saved.first,
@@ -637,7 +670,12 @@ internal fun NexoraApp(
                         cancellationSignal = cancellationSignal
                     )
                 }
-                if (!started) operationError = "Another operation is already running."
+                if (!started) {
+                    operationError = "Another operation is already running."
+                    discardUnstartedExport(destination) {
+                        worldsFolderError = "The export could not start; an empty destination file may remain."
+                    }
+                }
             }
         }
     }
@@ -675,9 +713,28 @@ internal fun NexoraApp(
         }
     }
 
+    fun launchBedrock() {
+        bedrockLaunchError = null
+        val launchIntent = BedrockAppLauncher.resolveLaunchIntent(activityContext.packageManager)
+        if (launchIntent == null) {
+            bedrockLaunchError = "Minecraft is installed, but Android did not provide an enabled, exported launcher activity."
+            return
+        }
+        try {
+            activityContext.startActivity(launchIntent)
+        } catch (failure: android.content.ActivityNotFoundException) {
+            bedrockLaunchError = failure.message
+                ?: "Android could not find Minecraft's launcher activity."
+        } catch (failure: SecurityException) {
+            bedrockLaunchError = failure.message
+                ?: "Android blocked the request to open Minecraft."
+        }
+    }
+
     suspend fun refreshBedrockStatus() {
         isCheckingBedrock = true
         bedrockCheckError = null
+        bedrockLaunchError = null
         try {
             bedrockStatus = withContext(Dispatchers.IO) {
                 operations.detectBedrockInstallation()
@@ -851,6 +908,8 @@ internal fun NexoraApp(
                         isInspectingSource = isInspectingBedrockSource,
                         sourceStatus = bedrockSourceStatus,
                         sourceError = bedrockSourceError,
+                        launchError = bedrockLaunchError,
+                        onLaunchMinecraft = ::launchBedrock,
                         onInspectSource = ::inspectBedrockSource,
                         onCheckAgain = { scope.launch { refreshBedrockStatus() } }
                     )

@@ -242,6 +242,47 @@ class BedrockRuntimePreflightTest {
     }
 
     @Test
+    fun acceptsAlignedRelroEvenWhenItsLoadSegmentIsNotWritable() {
+        val apk = createApk("base.apk")
+        val nativeDirectory = temporaryFolder.newFolder("native-relro-aligned-read-only-load")
+        File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY).writeBytes(
+            createArm64SharedObject(
+                relroVirtualAddress = 0x10000L,
+                relroMemorySize = 0x4000L,
+                writableLoadMemorySize = 0x5000L,
+                loadSegmentFlags = 4
+            )
+        )
+
+        val metadata = requireNotNull(
+            evaluate(createInspection("1.21.80", listOf(apk), nativeDirectory)).nativeLibraryMetadata
+        )
+
+        assertTrue(metadata.is16KbRelroCompliant)
+    }
+
+    @Test
+    fun reportsUnalignedRelroWithoutWritableLoadAsNonCompliantMetadata() {
+        val apk = createApk("base.apk")
+        val nativeDirectory = temporaryFolder.newFolder("native-relro-unaligned-read-only-load")
+        File(nativeDirectory, BedrockRuntimePreflight.CORE_LIBRARY).writeBytes(
+            createArm64SharedObject(
+                relroVirtualAddress = 0x10300L,
+                relroMemorySize = 0x100L,
+                writableLoadMemorySize = 0x5000L,
+                loadSegmentFlags = 4
+            )
+        )
+
+        val result = evaluate(createInspection("1.21.80", listOf(apk), nativeDirectory))
+        val metadata = requireNotNull(result.nativeLibraryMetadata)
+
+        assertFalse(metadata.is16KbRelroCompliant)
+        assertEquals(null, result.nativeLibraryAuditFailure)
+        assertEquals(0, result.nativeLibraryInventory.failedLibraryCount)
+    }
+
+    @Test
     fun acceptsUnalignedRelroThatEndsAtWritableLoadBoundary() {
         val apk = createApk("base.apk")
         val nativeDirectory = temporaryFolder.newFolder("native-relro-load-boundary")
@@ -411,7 +452,8 @@ class BedrockRuntimePreflightTest {
         relroVirtualAddress: Long? = null,
         relroMemorySize: Long = 0x100L,
         loadFileSize: Long? = null,
-        writableLoadMemorySize: Long? = null
+        writableLoadMemorySize: Long? = null,
+        loadSegmentFlags: Int = 6
     ): ByteArray {
         val names = listOf("liblog.so", "libandroid.so", "libminecraftpe.so")
         val stringTable = ByteArrayOutputStream()
@@ -459,7 +501,7 @@ class BedrockRuntimePreflightTest {
 
         buffer.position(64)
         buffer.putInt(1)
-        buffer.putInt(6)
+        buffer.putInt(loadSegmentFlags)
         buffer.putLong(0L)
         buffer.putLong(0x10000L)
         buffer.putLong(0L)

@@ -6,7 +6,7 @@
 
 Nexora is a planned cross-platform launcher and library manager for Minecraft Java Edition and Bedrock Edition. It aims to provide a consistent experience across desktop and Android while respecting each edition's platform, installation and licensing constraints.
 
-> **Project status: foundation / pre-alpha.** The shared Rust core currently provides typed installation models, SQLite metadata persistence, file hashing, bounded ZIP inspection and a manifest-backed backup/verification/restore engine. The Android app has a Compose shell, SAF storage access, Bedrock package detection, bounded world-folder scanning, world search/sort, APK/split-set preflight and an in-app APK updater. Java/Bedrock installation providers, Java runtime management, the in-process Bedrock runtime and the full desktop launcher remain under development. Device and DocumentsProvider validation remain open.
+> **Project status: foundation / pre-alpha.** The shared Rust core currently provides typed installation models, SQLite metadata persistence, file hashing, bounded ZIP inspection and a manifest-backed backup/verification/restore engine. The Android app has a Compose shell, SAF storage access, Bedrock package detection, bounded world-folder scanning, world search/sort, APK/split-set preflight and an in-app update checker with a manual GitHub Releases hand-off. Java/Bedrock installation providers, Java runtime management, the in-process Bedrock runtime and the full desktop launcher remain under development. Device and DocumentsProvider validation remain open.
 
 ## Release channels
 
@@ -15,7 +15,7 @@ Nexora is a planned cross-platform launcher and library manager for Minecraft Ja
 
 The Android publisher waits only for the matching Android CI run. It attaches the original ARM64 and x86_64 APKs, channel update manifest and SHA-256 checksums to the corresponding rolling GitHub Release. End users do not need to extract Actions artifacts. Desktop packaging is paused from automatic push builds and remains manually runnable for a later development phase.
 
-Android includes a Receive Nightly Updates control in Settings in both flavors. It defaults off in Stable and on in Nightly, with the preference retained across updates. Both flavors share the same application ID and release signing certificate. Moving to an older Stable build from Nightly requires a newer Stable release because Android does not permit version downgrades. The updater validates the channel manifest, APK size, SHA-256 digest, package identity and installed signing certificate before handing installation to Android for user confirmation.
+Android includes a Receive Nightly Updates control in Settings in both flavors. It defaults off in Stable and on in Nightly, with the preference retained across updates. Both flavors share the same application ID and release signing certificate. Moving to an older Stable build from Nightly requires a newer Stable release because Android does not permit version downgrades. The update checker validates the channel manifest, APK asset metadata, declared SHA-256 value, package identity metadata and canonical release page, then opens GitHub Releases. Users download the APK and confirm the update with Android's system installer; Nexora does not install its own updates.
 
 ## Website and research
 
@@ -70,7 +70,7 @@ The Android build supports arm64-v8a and x86_64 APKs, with Android 6.0 (API 23) 
 
 ## Update implementation boundaries
 
-The Android updater includes channel selection, startup and manual checks, an animated update dialog, Markdown release notes, download progress, SHA-256 validation, APK identity and signer checks, and Android Package Installer hand-off. Desktop in-app updates are not enabled yet because Tauri requires its own updater signing key pair; the Authenticode and GPG keys are not substitutes.
+The Android updater includes channel selection, startup and manual checks, an animated update dialog, Markdown release notes, release-manifest validation and a canonical GitHub Releases hand-off. Nexora does not download or install its own APK. Android's system package installer handles the user-initiated update after the user downloads the release asset. Desktop in-app updates are not enabled yet because Tauri requires its own updater signing key pair; the Authenticode and GPG keys are not substitutes.
 
 ## Licensing
 

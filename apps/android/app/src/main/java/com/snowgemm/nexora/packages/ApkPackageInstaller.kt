@@ -66,21 +66,15 @@ internal class ApkPackageInstaller(context: Context) {
                 onStatus("Adding APK ${index + 1} of ${plan.entries.size} to Android installer…")
                 session.openWrite(entry.sessionName, 0L, entry.sizeBytes).use { output ->
                     FileInputStream(source).use { input ->
-                        val buffer = ByteArray(BUFFER_SIZE)
-                        var copied = 0L
-                        while (true) {
-                            cancellationSignal.throwIfCanceled()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            if (count == 0) continue
-                            copied += count
-                            if (copied > entry.sizeBytes) {
-                                throw IOException("An APK grew while it was copied to Android installer.")
-                            }
-                            output.write(buffer, 0, count)
-                        }
-                        if (copied != entry.sizeBytes || source.length() != entry.sizeBytes) {
-                            throw IOException("An APK changed while it was copied to Android installer.")
+                        ApkInstallContentTransfer.copyAndVerify(
+                            input = input,
+                            output = output,
+                            expectedSizeBytes = entry.sizeBytes,
+                            expectedSha256 = entry.sha256,
+                            ensureActive = cancellationSignal::throwIfCanceled
+                        )
+                        if (source.length() != entry.sizeBytes) {
+                            throw IOException("A staged APK changed while it was copied to Android installer.")
                         }
                     }
                     session.fsync(output)
@@ -120,9 +114,5 @@ internal class ApkPackageInstaller(context: Context) {
         } finally {
             runCatching { session?.close() }
         }
-    }
-
-    private companion object {
-        const val BUFFER_SIZE = 64 * 1024
     }
 }

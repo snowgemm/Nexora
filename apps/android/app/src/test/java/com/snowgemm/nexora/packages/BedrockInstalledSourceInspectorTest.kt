@@ -51,6 +51,24 @@ class BedrockInstalledSourceInspectorTest {
     }
 
     @Test
+    fun exposesInstalledSignerFingerprintsAsUnverifiedDiagnosticMetadata() {
+        val firstFingerprint = "A".repeat(64)
+        val secondFingerprint = "B".repeat(64)
+        val source = createSource().copy(
+            currentSignerSha256 = setOf(secondFingerprint, firstFingerprint)
+        )
+        val summary = BedrockInstalledSourceInspector(
+            InstalledBedrockSourceProvider { source }
+        ).inspect().formatSummary()
+
+        assertTrue(summary.contains("Installed package signer SHA-256 (Android-reported):"))
+        assertTrue(summary.contains("  " + firstFingerprint))
+        assertTrue(summary.contains("  " + secondFingerprint))
+        assertTrue(summary.contains("not independently matched to a trusted Mojang publisher certificate"))
+        assertTrue(summary.indexOf(firstFingerprint) < summary.indexOf(secondFingerprint))
+    }
+
+    @Test
     fun rejectsUnexpectedPackage() {
         val source = createSource().copy(packageName = "com.example.fake")
         assertInspectionFails(source)
