@@ -113,7 +113,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 ## Phase 6 — Quality and release readiness
 
-- [ ] Accessibility and keyboard/controller navigation review.
+- [x] Accessibility and keyboard/controller navigation review. Findings and applied fixes in [accessibility-review.md](accessibility-review.md).
 - [ ] Performance and storage-use profiling.
 - [x] Security review of archive, package and authentication flows. Recorded in [security-review.md](security-review.md) with findings F-1 to F-6.
 - [x] License and attribution audit for dependencies and bundled assets. Recorded in [license-audit.md](license-audit.md).

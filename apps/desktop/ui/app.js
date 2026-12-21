@@ -27,6 +27,7 @@ function showView(view) {
   }
 
   pageTitle.textContent = titles[view] ?? titles.overview;
+  document.title = `${pageTitle.textContent} · Nexora`;
 }
 
 for (const button of navButtons) {
