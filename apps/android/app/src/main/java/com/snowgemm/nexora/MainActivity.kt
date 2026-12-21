@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import com.snowgemm.nexora.diagnostics.CrashReporter
 import com.snowgemm.nexora.packages.ApkInstallStatusContract
 import com.snowgemm.nexora.packages.ApkInstallUiResult
 import com.snowgemm.nexora.ui.NexoraApp
@@ -15,6 +16,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReporter.install(this)
         installResultState.value = ApkInstallStatusContract.readResult(intent)
         enableEdgeToEdge()
         setContent {

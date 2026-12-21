@@ -26,7 +26,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 ### Device/build proof still required
 
 - [ ] Resolve which published Android source, if any, corresponds to the LF Launcher APK advertised on lflauncher.org.
-- [ ] Build a small Rust workspace and verify target builds for Windows and Android host integration.
+- [x] Build a small Rust workspace and verify target builds for Windows and Android host integration. Windows packages and Android host integration (cross-compiled JNI in the APK) are verified by CI.
 - [ ] Prove Android APK metadata inspection using harmless test APKs.
 - [ ] Prove split-package inspection and PackageInstaller hand-off with a harmless test app.
 - [ ] Test SAF permissions and storage behavior on Android 11+ devices.
@@ -115,11 +115,11 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 - [ ] Accessibility and keyboard/controller navigation review.
 - [ ] Performance and storage-use profiling.
-- [ ] Security review of archive, package and authentication flows.
-- [ ] License and attribution audit for dependencies and bundled assets.
+- [x] Security review of archive, package and authentication flows. Recorded in [security-review.md](security-review.md) with findings F-1 to F-6.
+- [x] License and attribution audit for dependencies and bundled assets. Recorded in [license-audit.md](license-audit.md).
 - [x] Automated CI for Rust formatting/Clippy/tests and Android APK builds; desktop packaging is manual-only while Android is the active target.
 - [ ] Reproducible release builds and checksums.
-- [ ] User-facing troubleshooting and recovery documentation.
+- [x] User-facing troubleshooting and recovery documentation. Recorded in [troubleshooting.md](troubleshooting.md).
 
 **Exit criteria:** release artifacts are tested, documented and traceable to source commits.
 
@@ -142,7 +142,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Boot an Android 16 KB x86_64 emulator in CI, assert `getconf PAGE_SIZE == 16384`, and run the GameActivity host instrumentation suite on it. This complements, but does not replace, physical ARM64 testing.
 - [x] Inspect installed Minecraft ARM64 native-library ZIP Local File Headers and classify stored `.so` data offsets as 16 KiB aligned, unaligned or unknown without extracting APK entries. ZIP64/multi-disk archives remain explicitly unsupported/unknown.
 - [x] Parse ELF64 metadata (`DT_NEEDED`, SONAME, `PT_LOAD`, GNU_RELRO) directly from bounded STORED APK library regions without extracting files; keep compressed entries inventory-only and reject ELF offsets outside their ZIP entry bounds.
-- [ ] Define and verify the official-source/entitlement policy; package metadata and signer hashes alone are not purchase verification.
+- [x] Define and verify the official-source/entitlement policy; package metadata and signer hashes alone are not purchase verification. Recorded in [entitlement-policy.md](entitlement-policy.md); device-side verification stays under the runtime gates.
 - [x] Add an Activity-scoped AppCompat theme for the host without changing the main app theme.
 - [x] Pass the GameActivity host instrumentation test on the Android 35 x86_64 CI emulator; native surface, touch/key input, pause/resume and shutdown are verified.
 - [x] Add an instrumented GameActivity host test for native surface/session output, per-instance routing, touch/key input, pause/resume and shutdown.
@@ -154,10 +154,10 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [ ] Validate a licensed Minecraft build on a physical ARM64 Android device, including start, render, input, pause/resume, clean shutdown, world create/reopen/export and instance isolation.
 - [x] Explain the Android 11+ SAF restriction for `Android/data` and `Android/obb` directly in the Bedrock worlds UI.
 - [x] Document storage-provider boundaries for SAF, optional shared-storage access, and Shizuku.
-- [ ] Evaluate optional Shizuku only for legitimate device-level operations that do not access another application's protected app-specific data; not part of the Storage provider design.
-- [ ] Add a clear storage-access explanation and settings status. Keep SAF as the default; evaluate optional `MANAGE_EXTERNAL_STORAGE` only if broad file-management is essential, policy-eligible and technically justified. Never make it mandatory or imply it unlocks `Android/data` or another app's private data.
+- [x] Evaluate optional Shizuku only for legitimate device-level operations that do not access another application's protected app-specific data; not part of the Storage provider design. Conclusion and gates in [android-shizuku-evaluation.md](android-shizuku-evaluation.md).
+- [x] Add a clear storage-access explanation and settings status. Keep SAF as the default; evaluate optional `MANAGE_EXTERNAL_STORAGE` only if broad file-management is essential, policy-eligible and technically justified. Never make it mandatory or imply it unlocks `Android/data` or another app's private data.
 - [ ] Add a DocumentsProvider test harness and physical-device SAF validation.
-- [ ] Add optional offline diagnostics and crash-report export.
+- [x] Add optional offline diagnostics and crash-report export.
 - [x] Establish vector icons, design tokens, motion guidelines and optional sound policy.
 
 **Exit criteria:** website deployment is live; Android workflows are validated on real devices; copied code has traceable provenance and required notices.
