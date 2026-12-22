@@ -279,7 +279,29 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
         }
         // Everything else (android:createDocument, android:moveDocument, …) must keep
         // flowing into DocumentsProvider's own call dispatch.
-        return super.call(method, arg, extras);
+        try {
+            Bundle result = super.call(method, arg, extras);
+            if ("android:moveDocument".equals(method)) {
+                record("super.call(moveDocument) returned "
+                        + (result == null
+                                ? "null"
+                                : "keys=" + result.keySet()
+                                        + " extraUri=" + result.getParcelable(
+                                                DocumentsContract.EXTRA_URI)));
+            }
+            return result;
+        } catch (Throwable failure) {
+            if ("android:moveDocument".equals(method)) {
+                record("super.call(moveDocument) threw " + failure);
+            }
+            if (failure instanceof RuntimeException) {
+                throw (RuntimeException) failure;
+            }
+            if (failure instanceof Error) {
+                throw (Error) failure;
+            }
+            throw new RuntimeException(failure);
+        }
     }
 
     @Override
