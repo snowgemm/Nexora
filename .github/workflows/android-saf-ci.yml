@@ -923,13 +923,20 @@ jobs:
             echo "Instrumentation log was not produced."
           fi
           timeout 15s adb -s emulator-5554 logcat -d -s FixtureMove:W DocumentsContract:W > "$RUNNER_TEMP/nexora-move-log.txt" 2>&1
-          if [ -s "$RUNNER_TEMP/nexora-move-log.txt" ]; then
-            while IFS= read -r line; do
-              [ -n "$line" ] || continue
-              payload="${line//%/%25}"
-              payload="${payload//$'\n'/%0A}"
-              echo "::notice title=Move diagnostics::${payload}"
-            done < "$RUNNER_TEMP/nexora-move-log.txt"
+          timeout 15s adb -s emulator-5554 logcat -d -b crash > "$RUNNER_TEMP/nexora-crash-log.txt" 2>&1
+          MOVE_LINES="$(grep -E 'FixtureMove|Failed to move|moveDocument' "$RUNNER_TEMP/nexora-move-log.txt" 2>/dev/null | head -n 40)"
+          if [ -n "$MOVE_LINES" ]; then
+            payload="$MOVE_LINES"
+            payload="${payload//%/%25}"
+            payload="${payload//$'\n'/%0A}"
+            echo "::notice title=Move diagnostics::${payload}"
+          fi
+          CRASH_LINES="$(grep -E 'nexora|fixture' "$RUNNER_TEMP/nexora-crash-log.txt" 2>/dev/null | head -n 30)"
+          if [ -n "$CRASH_LINES" ]; then
+            payload="$CRASH_LINES"
+            payload="${payload//%/%25}"
+            payload="${payload//$'\n'/%0A}"
+            echo "::notice title=Provider crash buffer::${payload}"
           fi
           while IFS= read -r xml; do
             [ -f "$xml" ] || continue
