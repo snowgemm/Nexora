@@ -290,7 +290,32 @@ jobs:
         timeout-minutes: 15
         continue-on-error: true
         working-directory: apps/android
-        run: ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 \
+            | tee "$RUNNER_TEMP/nexora-instrumentation.log"
+
+      - name: Surface Android SAF performance profile
+        if: always() && steps.emulator_test.outcome == 'success'
+        shell: bash
+        run: |
+          set +e
+          timeout 15s adb -s emulator-5554 logcat -d -s NexoraProfile:I > "$RUNNER_TEMP/nexora-profile.txt" 2>&1
+          found=0
+          while IFS= read -r line; do
+            case "$line" in
+              *PROFILE\ *)
+                found=1
+                payload="${line#*PROFILE }"
+                echo "::notice title=Android SAF profile (4 KB emulator)::${payload}"
+                printf -- '- `%s`\n' "$payload" >> "$GITHUB_STEP_SUMMARY"
+                ;;
+            esac
+          done < "$RUNNER_TEMP/nexora-profile.txt"
+          if [ "$found" -eq 0 ]; then
+            echo "No NexoraProfile lines were captured from logcat."
+          fi
+          exit 0
 
       - name: Assemble Nightly Runtime Lab debug APKs
         if: github.event_name != 'pull_request' && steps.emulator_boot.outcome == 'success' && steps.emulator_test.outcome == 'success'
@@ -872,6 +897,47 @@ jobs:
           path: dist/nexora/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+
+      - name: TEMP instrumentation diagnostics
+        if: always() && steps.emulator_test.outcome != 'success'
+        shell: bash
+        run: |
+          set +e
+          LOG="$RUNNER_TEMP/nexora-instrumentation.log"
+          if [ -f "$LOG" ]; then
+            {
+              echo "<details><summary>Instrumentation log (errors)</summary>"
+              echo
+              echo '```'
+              grep -E "^e: |error:|FAILED|Execution failed|There were failing tests|junit.framework.AssertionFailedError|AssertionError|Exception" "$LOG" | head -n 60
+              echo '```'
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+            ERRORS="$(grep -E "^e: |error:|Execution failed|There were failing tests" "$LOG" | head -n 10)"
+            if [ -n "$ERRORS" ]; then
+              {
+                echo "::error title=Instrumentation failures::$(echo "$ERRORS" | head -n 8 | tr '\n' ' | ')"
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "$ERRORS" | while IFS= read -r line; do
+                echo "::error title=Instrumentation::${line}"
+              done
+            fi
+          else
+            echo "Instrumentation log was not produced."
+          fi
+          for xml in apps/android/app/build/outputs/androidTest-results/connected/*.xml; do
+            [ -f "$xml" ] || continue
+            python3 - "$xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          tree = ET.parse(sys.argv[1])
+          for case in tree.iter("testcase"):
+              for failure in list(case):
+                  if failure.tag in ("failure", "error"):
+                      msg = (failure.get("message") or failure.text or "")[:800].replace("\n", " ")
+                      print(f"::error title=Test failure::{case.get('classname')}#{case.get('name')}: {msg}")
+          PY
+          done
+          exit 0
 
       - name: Enforce Android emulator instrumentation gate
         if: always()

@@ -1,0 +1,45 @@
+name: Cargo Lockfile
+
+# Seeds or refreshes the committed Cargo.lock files so release builds resolve the
+# same transitive dependency versions every run (roadmap: reproducible release
+# builds; docs/release-process.md §5.1). Manual dispatch only: it pushes a commit
+# to the ref it was dispatched on.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  seed:
+    name: Generate and commit Cargo.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the dispatched ref
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+
+      - name: Generate lockfiles for both workspaces
+        run: |
+          set -euo pipefail
+          cargo generate-lockfile
+          if [ -f apps/desktop/src-tauri/Cargo.toml ]; then
+            cargo generate-lockfile --manifest-path apps/desktop/src-tauri/Cargo.toml
+          fi
+
+      - name: Commit changed lockfiles
+        run: |
+          set -euo pipefail
+          git add Cargo.lock apps/desktop/src-tauri/Cargo.lock 2>/dev/null || git add Cargo.lock
+          if git diff --cached --quiet; then
+            echo "Lockfiles are already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: commit Cargo.lock files for reproducible dependency resolution"
+          git push

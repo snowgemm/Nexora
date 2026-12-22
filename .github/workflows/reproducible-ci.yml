@@ -1,0 +1,112 @@
+name: Reproducible Build Checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "scripts/release-checksums.sh"
+      - ".github/workflows/reproducible-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "scripts/release-checksums.sh"
+      - ".github/workflows/reproducible-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reproducible-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  experiment:
+    name: Bit-for-bit double build and checksum determinism
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+
+      - name: Resolve dependencies
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            echo "::notice title=Reproducible builds::Cargo.lock is missing; resolving a fresh lockfile for this run (commit one to pin transitive versions)."
+            cargo generate-lockfile
+          fi
+          test -f Cargo.lock
+
+      - name: Build release artifacts twice with remapped paths
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/nexora-src"
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p nexora-core --target-dir target-repro-a
+          cargo build --release --locked -p nexora-core --target-dir target-repro-b
+
+      - name: Compare the two release builds bit-for-bit
+        run: |
+          set -euo pipefail
+          collect() {
+            find "$1/release/deps" -maxdepth 1 -name '*.rlib' -printf '%f\n' | sort
+          }
+          collect target-repro-a > /tmp/artifacts-a.txt
+          collect target-repro-b > /tmp/artifacts-b.txt
+          if ! diff -u /tmp/artifacts-a.txt /tmp/artifacts-b.txt; then
+            echo "::error title=Reproducible builds::The two builds produced different artifact sets."
+            exit 1
+          fi
+          mismatches=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            hash_a="$(sha256sum "target-repro-a/release/deps/$name" | cut -d' ' -f1)"
+            hash_b="$(sha256sum "target-repro-b/release/deps/$name" | cut -d' ' -f1)"
+            if [ "$hash_a" != "$hash_b" ]; then
+              echo "::error title=Reproducible builds::$name differs: $hash_a vs $hash_b"
+              mismatches=$((mismatches + 1))
+            fi
+          done < /tmp/artifacts-a.txt
+          if [ "$mismatches" -ne 0 ]; then
+            echo "::notice title=Reproducible builds::RESULT=DIFFERENT ($mismatches artifact(s) mismatched) — see errors above."
+            exit 1
+          fi
+          count="$(wc -l < /tmp/artifacts-a.txt)"
+          echo "::notice title=Reproducible builds::RESULT=IDENTICAL ($count release artifact(s) matched bit-for-bit across two clean builds with --remap-path-prefix)."
+
+      - name: Compare source archives bit-for-bit
+        run: |
+          set -euo pipefail
+          git archive --format=tar HEAD > /tmp/archive-a.tar
+          git archive --format=tar HEAD > /tmp/archive-b.tar
+          hash_a="$(sha256sum /tmp/archive-a.tar | cut -d' ' -f1)"
+          hash_b="$(sha256sum /tmp/archive-b.tar | cut -d' ' -f1)"
+          if [ "$hash_a" != "$hash_b" ]; then
+            echo "::error title=Reproducible builds::git archive output differs: $hash_a vs $hash_b"
+            exit 1
+          fi
+          echo "::notice title=Reproducible builds::RESULT=git archive deterministic (sha256 $hash_a)."
+
+      - name: Verify checksum generation determinism
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sums-a /tmp/sums-b
+          printf 'nexora reproducible-checksum fixture v1\n' > /tmp/sums-a/fixture.bin
+          printf 'nexora reproducible-checksum fixture v1\n' > /tmp/sums-b/fixture.bin
+          scripts/release-checksums.sh generate /tmp/sums-a
+          scripts/release-checksums.sh generate /tmp/sums-b
+          diff -u /tmp/sums-a/SHA256SUMS /tmp/sums-b/SHA256SUMS
+          scripts/release-checksums.sh verify /tmp/sums-a
+          scripts/release-checksums.sh verify /tmp/sums-b
+          echo "::notice title=Reproducible builds::RESULT=SHA256SUMS generation is deterministic and verifies (scripts/release-checksums.sh)."

@@ -58,3 +58,19 @@ jobs:
 
       - name: Run tests
         run: cargo test --workspace --all-targets
+
+      - name: Surface performance profile
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(target/nexora-perf-profile.txt)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No performance profile file was produced (the profile test may not have run)."
+            exit 0
+          fi
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            echo "::notice title=Performance profile (${{ matrix.os }}, ${{ matrix.toolchain }})::${line}"
+            printf -- '- `%s`\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+          done < "${files[0]}"
