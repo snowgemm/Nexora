@@ -135,8 +135,14 @@ class PackageInstallerHandoffInstrumentedTest {
             instrumentation.removeMonitor(monitor)
         }
 
-        // After abandonment the session must be gone from the installer's bookkeeping.
-        val remaining = installer.mySessions.map { it.sessionId }
+        // After abandonment the session must leave the installer's bookkeeping.
+        val absentDeadline = System.currentTimeMillis() + 5_000
+        var remaining = listOf(sessionId)
+        while (System.currentTimeMillis() < absentDeadline) {
+            remaining = installer.mySessions.map { it.sessionId }
+            if (sessionId !in remaining) break
+            Thread.sleep(100)
+        }
         assertTrue(
             "The test session must be abandoned (still present: $remaining)",
             sessionId !in remaining

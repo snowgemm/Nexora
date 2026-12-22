@@ -230,7 +230,7 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
                 }
             }
             // Parents must be re-inserted before their children so lookups stay valid.
-            Collections.sort(subtree, java.util.Comparator.comparingInt(String::length));
+            Collections.sort(subtree, java.util.Comparator.comparingInt(id -> id.length()));
             for (String oldKey : subtree) {
                 Node old = nodes.remove(oldKey);
                 String updatedId = newId + oldKey.substring(documentId.length());
@@ -255,7 +255,9 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
             // Lets a test simulate provider process death, then prove persisted grants survive it.
             Process.killProcess(Process.myPid());
         }
-        return null;
+        // Everything else (android:createDocument, android:moveDocument, …) must keep
+        // flowing into DocumentsProvider's own call dispatch.
+        return super.call(method, arg, extras);
     }
 
     @Override
