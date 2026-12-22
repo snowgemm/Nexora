@@ -2,8 +2,8 @@ name: Cargo Lockfile
 
 # Seeds or refreshes the committed Cargo.lock files so release builds resolve the
 # same transitive dependency versions every run (roadmap: reproducible release
-# builds; docs/release-process.md §5.1). Manual dispatch only: it pushes a commit
-# to the ref it was dispatched on.
+# builds; docs/release-process.md §5). Runs on manual dispatch and on PRs that
+# touch Rust inputs; pushes a commit only when a lockfile actually changed.
 
 on:
   workflow_dispatch:
@@ -23,6 +23,8 @@ permissions:
 jobs:
   seed:
     name: Generate and commit Cargo.lock
+    # Fork PRs get a read-only token, so the push would fail; skip there.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -51,10 +51,11 @@ jobs:
           cargo --version
 
       - name: Check formatting
+        id: fmt_check
         run: cargo fmt --all -- --check
 
-      - name: TEMP formatting diff
-        if: always()
+      - name: Capture rustfmt diff
+        if: steps.fmt_check.outcome == 'failure'
         shell: bash
         run: |
           set +e
@@ -64,9 +65,9 @@ jobs:
             PAYLOAD="${DIFF:0:60000}"
             PAYLOAD="${PAYLOAD//%/%25}"
             PAYLOAD="${PAYLOAD//$'\n'/%0A}"
-            echo "::notice title=TEMP rustfmt diff::${PAYLOAD}"
+            echo "::notice title=Rustfmt diff::${PAYLOAD}"
           else
-            echo "::notice title=TEMP rustfmt diff::(no changes)"
+            echo "::notice title=Rustfmt diff::(no changes)"
           fi
           exit 0
 
@@ -77,7 +78,7 @@ jobs:
         id: rust_tests
         run: cargo test --workspace --all-targets
 
-      - name: TEMP test failure diagnostics
+      - name: Rust test failure diagnostics
         if: failure() && steps.rust_tests.outcome == 'failure'
         shell: bash
         run: |

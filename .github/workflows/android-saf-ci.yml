@@ -1038,7 +1038,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: TEMP instrumentation diagnostics
+      - name: Instrumentation failure diagnostics
         if: always() && (steps.emulator_test.outcome != 'success' || steps.emulator_16k_test.outcome != 'success' || steps.emulator_api29_test.outcome != 'success')
         shell: bash
         run: |
