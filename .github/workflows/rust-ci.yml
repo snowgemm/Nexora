@@ -74,7 +74,23 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run tests
+        id: rust_tests
         run: cargo test --workspace --all-targets
+
+      - name: TEMP test failure diagnostics
+        if: failure() && steps.rust_tests.outcome == 'failure'
+        shell: bash
+        run: |
+          set +e
+          OUT="$(cargo test --workspace --all-targets 2>&1)"
+          payload="$(printf '%s\n' "$OUT" | grep -B1 -A6 -E 'panicked at|FAILED|^failures:|^error:' | head -c 40000)"
+          if [ -z "$payload" ]; then
+            payload="$(printf '%s\n' "$OUT" | tail -c 40000)"
+          fi
+          payload="${payload//%/%25}"
+          payload="${payload//$'\n'/%0A}"
+          echo "::error title=Rust test failures::${payload}"
+          exit 0
 
       - name: Surface performance profile
         if: always()

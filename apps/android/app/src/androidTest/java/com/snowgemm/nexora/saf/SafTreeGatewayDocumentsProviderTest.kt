@@ -203,7 +203,7 @@ class SafTreeGatewayDocumentsProviderTest {
             )
 
             val movedId = DocumentsContract.moveDocument(resolver, fileUri, treeUri, targetUri)
-            assertNotNull(movedId, "The fixture must support document moves for grant tests.")
+            assertNotNull("The fixture must support document moves for grant tests.", movedId)
 
             // The pre-move document URI must stop resolving.
             val stale = runCatching {
@@ -211,7 +211,7 @@ class SafTreeGatewayDocumentsProviderTest {
                     fileUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null
                 )?.use { it.count }
             }.getOrNull()
-            assertTrue(stale == null || stale == 0, "The pre-move URI must stop resolving.")
+            assertTrue("The pre-move URI must stop resolving.", stale == null || stale == 0)
 
             // The moved document is reachable (with its content) under the new parent.
             val gateway = SafTreeGateway(context, grant)
@@ -221,7 +221,7 @@ class SafTreeGatewayDocumentsProviderTest {
                 .single { it.displayName == "move-me.txt" }
             val content = resolver.openInputStream(moved.uri)
                 ?.use { it.readBytes().decodeToString() }
-            assertEquals("payload", content, "Content survives the move.")
+            assertEquals("payload", content)
         }
     }
 
@@ -247,18 +247,18 @@ class SafTreeGatewayDocumentsProviderTest {
                     .getOrDefault(false)
                 if (!recovered) Thread.sleep(250)
             }
-            assertTrue(recovered, "The fixture provider process must come back after the kill.")
+            assertTrue("The fixture provider process must come back after the kill.", recovered)
 
             // The persisted grant still grants real access without any new grant round-trip.
             assertTrue(
+                "The persisted grant survives provider process death.",
                 grant.hasPersistedAccess(
                     context.contentResolver,
                     requireRead = true,
                     requireWrite = true
-                ),
-                "The persisted grant survives provider process death."
+                )
             )
-            assertTrue(gateway.listChildren().isNotEmpty(), "Reads work after recovery.")
+            assertTrue("Reads work after recovery.", gateway.listChildren().isNotEmpty())
         }
     }
 
@@ -279,16 +279,14 @@ class SafTreeGatewayDocumentsProviderTest {
             resolver.openOutputStream(fileUri, "w")!!.use { it.write(half.toByteArray()) }
             assertEquals(
                 half,
-                resolver.openInputStream(fileUri)!!.use { it.readBytes().decodeToString() },
-                "A truncated write stores exactly the written prefix."
+                resolver.openInputStream(fileUri)!!.use { it.readBytes().decodeToString() }
             )
 
             // A complete rewrite replaces the partial content.
             resolver.openOutputStream(fileUri, "w")!!.use { it.write(full.toByteArray()) }
             assertEquals(
                 full,
-                resolver.openInputStream(fileUri)!!.use { it.readBytes().decodeToString() },
-                "A full rewrite replaces the partial content."
+                resolver.openInputStream(fileUri)!!.use { it.readBytes().decodeToString() }
             )
             DocumentsContract.deleteDocument(resolver, fileUri)
         }

@@ -11,7 +11,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.FileInputStream
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,15 +69,6 @@ class PackageInstallerHandoffInstrumentedTest {
             context.registerReceiver(receiver, filter)
         }
 
-        // Watch for the system confirmation UI before committing the session.
-        val monitor = instrumentation.addMonitor(
-            android.app.Instrumentation.ActivityMatcher { activity ->
-                activity.javaClass.packageName.contains("packageinstaller", ignoreCase = true)
-            },
-            null,
-            false
-        )
-
         val sessionId = installer.createSession(params)
         var committed = false
         try {
@@ -122,12 +112,6 @@ class PackageInstallerHandoffInstrumentedTest {
                 )
             }
 
-            // If the confirmation activity is on screen, dismiss it with BACK so the
-            // emulator is left clean for the remaining tests.
-            val confirmation = instrumentation.waitForMonitorWithTimeout(monitor, 5_000)
-            if (confirmation != null) {
-                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            }
         } finally {
             if (!committed) {
                 runCatching { installer.abandonSession(sessionId) }
@@ -136,7 +120,6 @@ class PackageInstallerHandoffInstrumentedTest {
                 runCatching { installer.abandonSession(sessionId) }
             }
             runCatching { context.unregisterReceiver(receiver) }
-            instrumentation.removeMonitor(monitor)
         }
 
         // After abandonment the session must leave the installer's bookkeeping.
@@ -151,6 +134,5 @@ class PackageInstallerHandoffInstrumentedTest {
             "The test session must be abandoned (still present: $remaining)",
             sessionId !in remaining
         )
-        assertNotNull("The confirmation monitor must stay registered until cleanup", monitor)
     }
 }
