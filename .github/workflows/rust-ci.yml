@@ -53,6 +53,23 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: TEMP formatting diff
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          cargo fmt --all
+          DIFF="$(git diff -- '*.rs')"
+          if [ -n "$DIFF" ]; then
+            PAYLOAD="${DIFF:0:60000}"
+            PAYLOAD="${PAYLOAD//%/%25}"
+            PAYLOAD="${PAYLOAD//$'\n'/%0A}"
+            echo "::notice title=TEMP rustfmt diff::${PAYLOAD}"
+          else
+            echo "::notice title=TEMP rustfmt diff::(no changes)"
+          fi
+          exit 0
+
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -63,9 +80,8 @@ jobs:
         if: always()
         shell: bash
         run: |
-          shopt -s nullglob
-          files=(target/nexora-perf-profile.txt)
-          if [ ${#files[@]} -eq 0 ]; then
+          PROFILE_FILE="target/nexora-perf-profile.txt"
+          if [ ! -f "$PROFILE_FILE" ]; then
             echo "No performance profile file was produced (the profile test may not have run)."
             exit 0
           fi
@@ -73,4 +89,4 @@ jobs:
             [ -n "$line" ] || continue
             echo "::notice title=Performance profile (${{ matrix.os }}, ${{ matrix.toolchain }})::${line}"
             printf -- '- `%s`\n' "$line" >> "$GITHUB_STEP_SUMMARY"
-          done < "${files[0]}"
+          done < "$PROFILE_FILE"
