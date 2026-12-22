@@ -222,6 +222,11 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
             if (nodes.containsKey(newId)) {
                 throw new FileNotFoundException("Fixture document already exists at destination");
             }
+            android.util.Log.w("FixtureMove",
+                    "moveDocument source=" + documentId
+                            + " parent=" + sourceParentDocumentId
+                            + " target=" + targetParentDocumentId
+                            + " newId=" + newId);
 
             List<String> subtree = new ArrayList<>();
             for (String key : nodes.keySet()) {
@@ -245,12 +250,14 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
                 nodes.put(updatedId,
                         new Node(updatedId, updatedParent, old.name, old.mimeType, old.content));
             }
+            android.util.Log.w("FixtureMove", "moveDocument done -> " + newId);
             return newId;
         }
     }
 
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
+        android.util.Log.w("FixtureMove", "call() method=" + method);
         if ("kill-process".equals(method)) {
             // Lets a test simulate provider process death, then prove persisted grants survive it.
             Process.killProcess(Process.myPid());
@@ -407,8 +414,10 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
                 node.isDirectory()
                         ? DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE
                                 | DocumentsContract.Document.FLAG_SUPPORTS_DELETE
+                                | DocumentsContract.Document.FLAG_SUPPORTS_MOVE
                         : DocumentsContract.Document.FLAG_SUPPORTS_WRITE
-                                | DocumentsContract.Document.FLAG_SUPPORTS_DELETE);
+                                | DocumentsContract.Document.FLAG_SUPPORTS_DELETE
+                                | DocumentsContract.Document.FLAG_SUPPORTS_MOVE);
         return values;
     }
 

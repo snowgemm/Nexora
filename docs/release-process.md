@@ -60,15 +60,23 @@ Cross-check the APK digest against the update manifest (`Nexora-*-Update.json`) 
 - Deterministic inputs: pinned toolchains, exact direct-dependency versions, pinned wrapper/actions/SDK/NDK versions.
 - Full input→output traceability (commit recorded with every artifact set).
 - Post-hoc integrity: complete checksum sets on both platforms, plus signatures for Windows/Linux/APKs.
+- **Bit-for-bit experiment (recorded):** the `Reproducible Build Checks` workflow
+  (`.github/workflows/reproducible-ci.yml`) builds `nexora-core` release artifacts
+  twice from clean target dirs with `--remap-path-prefix` for both the source tree
+  and each target dir, then compares content hashes. Result on the validated run:
+  **58/58 release artifacts identical**, `git archive` byte-identical across runs,
+  and `scripts/release-checksums.sh` generation deterministic and verifying. The
+  workflow re-runs this experiment on every change to `crates/**`, the checksum
+  script or itself.
 
 **Not covered today (open gaps):**
 
-1. **No committed `Cargo.lock`** in either Rust workspace — CI resolves fresh transitive versions per run (tracked as security-review F-1). Closing this is the single biggest reproducibility step.
+1. **No committed `Cargo.lock`** in either Rust workspace — CI resolves fresh transitive versions per run (tracked as security-review F-1). Closing this is the single biggest reproducibility step; the manual `Cargo Lockfile` workflow (`.github/workflows/cargo-lockfile.yml`) seeds/refreshes both lockfiles on dispatch.
 2. **No Gradle dependency verification metadata** (checksums for resolved Maven artifacts) — security-review F-2.
-3. **Bit-for-bit rebuilds are not claimed.** APK signing (v2/v3 signing block), Authenticode timestamps, GPG signatures, bundler timestamps and toolchain micro-versions mean two independent builds of the same commit will not hash identically. The guarantee offered is: *same inputs, verified outputs, traceable origin* — not *identical bytes from independent rebuilders*.
+3. **Independent-rebuilder identity is not claimed.** The bit-for-bit result above covers *same CI environment, two clean builds*. APK signing (v2/v3 signing block), Authenticode timestamps, GPG signatures, bundler timestamps and toolchain micro-versions still mean two *independent* rebuilders will not hash identically. The guarantee offered is: *same inputs, verified outputs, traceable origin, and identical bytes for CI-produced Rust artifacts*.
 4. Desktop CI runs on manual dispatch only; Nightly Android builds are the automated path.
 
-**Follow-up order:** commit lockfiles (§5.1) → enable Gradle `dependencyVerification` → evaluate `SOURCE_DATE_EPOCH`/reproducible-archive flags for DEB/AppImage → record a first bit-for-bit experiment result here.
+**Follow-up order:** commit lockfiles (§5.1) → enable Gradle `dependencyVerification` → evaluate `SOURCE_DATE_EPOCH`/reproducible-archive flags for DEB/AppImage.
 
 ## 6. Cutting a release (checklist)
 

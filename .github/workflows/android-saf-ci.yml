@@ -922,6 +922,15 @@ jobs:
           else
             echo "Instrumentation log was not produced."
           fi
+          timeout 15s adb -s emulator-5554 logcat -d -s FixtureMove:W DocumentsContract:W > "$RUNNER_TEMP/nexora-move-log.txt" 2>&1
+          if [ -s "$RUNNER_TEMP/nexora-move-log.txt" ]; then
+            while IFS= read -r line; do
+              [ -n "$line" ] || continue
+              payload="${line//%/%25}"
+              payload="${payload//$'\n'/%0A}"
+              echo "::notice title=Move diagnostics::${payload}"
+            done < "$RUNNER_TEMP/nexora-move-log.txt"
+          fi
           while IFS= read -r xml; do
             [ -f "$xml" ] || continue
             python3 - "$xml" <<'PY'
