@@ -286,8 +286,7 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
                         + (result == null
                                 ? "null"
                                 : "keys=" + result.keySet()
-                                        + " extraUri=" + result.getParcelable(
-                                                DocumentsContract.EXTRA_URI)));
+                                        + " extraUri=" + result.getParcelable("uri")));
             }
             return result;
         } catch (Throwable failure) {
