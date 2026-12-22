@@ -49,12 +49,14 @@ jobs:
           test -f Cargo.lock
 
       - name: Build release artifacts twice with remapped paths
-        env:
-          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/nexora-src"
         run: |
           set -euo pipefail
-          cargo build --release --locked -p nexora-core --target-dir target-repro-a
-          cargo build --release --locked -p nexora-core --target-dir target-repro-b
+          # Remap both the source tree and each target dir to identical synthetic
+          # paths so embedded build paths cannot differ between the two runs.
+          RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/nexora-src --remap-path-prefix=${{ github.workspace }}/target-repro-a=/nexora-target" \
+            cargo build --release --locked -p nexora-core --target-dir target-repro-a
+          RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/nexora-src --remap-path-prefix=${{ github.workspace }}/target-repro-b=/nexora-target" \
+            cargo build --release --locked -p nexora-core --target-dir target-repro-b
 
       - name: Compare the two release builds bit-for-bit
         run: |
@@ -77,14 +79,23 @@ jobs:
             exit 1
           fi
           while IFS= read -r f; do sha256sum -- "$f"; done < /tmp/artifacts-a.txt \
-            | sed 's|target-repro-a/||' | sort > /tmp/sums-a.txt
+            | sort > /tmp/sums-a.txt
           while IFS= read -r f; do sha256sum -- "$f"; done < /tmp/artifacts-b.txt \
-            | sed 's|target-repro-b/||' | sort > /tmp/sums-b.txt
-          if diff -u /tmp/sums-a.txt /tmp/sums-b.txt > /tmp/sums.diff; then
-            count="$(wc -l < /tmp/sums-a.txt)"
-            echo "::notice title=Reproducible builds::RESULT=IDENTICAL ($count release artifact(s) matched bit-for-bit across two clean builds with --remap-path-prefix)."
+            | sort > /tmp/sums-b.txt
+          # Compare content hashes only: embedded paths are remapped, while the
+          # on-disk location of a hash-named artifact may legitimately differ.
+          cut -d' ' -f1 /tmp/sums-a.txt | sort > /tmp/hashes-a.txt
+          cut -d' ' -f1 /tmp/sums-b.txt | sort > /tmp/hashes-b.txt
+          if diff -u /tmp/hashes-a.txt /tmp/hashes-b.txt > /tmp/hashes.diff; then
+            count="$(wc -l < /tmp/hashes-a.txt)"
+            echo "::notice title=Reproducible builds::RESULT=IDENTICAL ($count release artifact(s) matched bit-for-bit across two clean builds with source and target path remapping)."
           else
-            payload="$(head -c 40000 /tmp/sums.diff)"
+            payload="$(head -c 20000 /tmp/hashes.diff)"
+            payload+=$'\n--- run A artifacts ---\n'
+            payload+="$(head -c 12000 /tmp/sums-a.txt)"
+            payload+=$'\n--- run B artifacts ---\n'
+            payload+="$(head -c 12000 /tmp/sums-b.txt)"
+            payload="${payload:0:45000}"
             payload="${payload//%/%25}"
             payload="${payload//$'\n'/%0A}"
             echo "::error title=Reproducible builds::RESULT=DIFFERENT ${payload}"
