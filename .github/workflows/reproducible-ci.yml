@@ -58,32 +58,30 @@ jobs:
 
       - name: Compare the two release builds bit-for-bit
         run: |
-          set -euo pipefail
-          collect() {
-            find "$1/release/deps" -maxdepth 1 -name '*.rlib' -printf '%f\n' | sort
-          }
-          collect target-repro-a > /tmp/artifacts-a.txt
-          collect target-repro-b > /tmp/artifacts-b.txt
-          if ! diff -u /tmp/artifacts-a.txt /tmp/artifacts-b.txt; then
-            echo "::error title=Reproducible builds::The two builds produced different artifact sets."
+          set -uo pipefail
+          shopt -s nullglob
+          a_files=(target-repro-a/release/deps/*.rlib)
+          b_files=(target-repro-b/release/deps/*.rlib)
+          echo "::notice title=Reproducible builds::artifact counts: run_a=${#a_files[@]} run_b=${#b_files[@]}"
+          if [ ${#a_files[@]} -eq 0 ] || [ ${#b_files[@]} -eq 0 ]; then
+            listing="$(ls -la target-repro-a 2>&1 | head -n 8; echo '---'; ls -la target-repro-b 2>&1 | head -n 8)"
+            listing="${listing//$'\n'/ | }"
+            echo "::notice title=Reproducible builds::target listings: ${listing}"
+            echo "::error title=Reproducible builds::No release artifacts found to compare."
             exit 1
           fi
-          mismatches=0
-          while IFS= read -r name; do
-            [ -n "$name" ] || continue
-            hash_a="$(sha256sum "target-repro-a/release/deps/$name" | cut -d' ' -f1)"
-            hash_b="$(sha256sum "target-repro-b/release/deps/$name" | cut -d' ' -f1)"
-            if [ "$hash_a" != "$hash_b" ]; then
-              echo "::error title=Reproducible builds::$name differs: $hash_a vs $hash_b"
-              mismatches=$((mismatches + 1))
-            fi
-          done < /tmp/artifacts-a.txt
-          if [ "$mismatches" -ne 0 ]; then
-            echo "::notice title=Reproducible builds::RESULT=DIFFERENT ($mismatches artifact(s) mismatched) — see errors above."
+          (cd target-repro-a/release/deps && sha256sum -- *.rlib) | sort > /tmp/sums-a.txt
+          (cd target-repro-b/release/deps && sha256sum -- *.rlib) | sort > /tmp/sums-b.txt
+          if diff -u /tmp/sums-a.txt /tmp/sums-b.txt > /tmp/sums.diff; then
+            count="$(wc -l < /tmp/sums-a.txt)"
+            echo "::notice title=Reproducible builds::RESULT=IDENTICAL ($count release artifact(s) matched bit-for-bit across two clean builds with --remap-path-prefix)."
+          else
+            payload="$(head -c 40000 /tmp/sums.diff)"
+            payload="${payload//%/%25}"
+            payload="${payload//$'\n'/%0A}"
+            echo "::error title=Reproducible builds::RESULT=DIFFERENT ${payload}"
             exit 1
           fi
-          count="$(wc -l < /tmp/artifacts-a.txt)"
-          echo "::notice title=Reproducible builds::RESULT=IDENTICAL ($count release artifact(s) matched bit-for-bit across two clean builds with --remap-path-prefix)."
 
       - name: Compare source archives bit-for-bit
         run: |
