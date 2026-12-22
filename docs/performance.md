@@ -43,6 +43,19 @@ Recorded from CI annotations (rust run `50943281434`, pinned toolchain 1.100.1,
 | Archive size, incompressible input | **100.1 %** of source (zip framing overhead) | 100.1 % |
 | Archive size, compressible input | **0.6 %** of source (213 KB from 33.6 MB) | 0.6 % |
 
+Android SAF path (fixture provider → workspace import / export of 3.1 MB across
+14 documents, 4 KB emulator; CI run `50963894967`):
+
+| Measurement | Result |
+| --- | --- |
+| `saf_import` (provider → workspace) | 0.124 s → **25.3 MB/s** |
+| `saf_export` (workspace → provider) | 0.245 s → **12.8 MB/s** |
+
+The SAF round trip is dominated by per-document pipe and binder overhead rather
+than raw throughput; on emulator runs the same workload has measured 3–25 MB/s
+depending on host load, so treat the SAF numbers as an order-of-magnitude
+baseline with run-to-run variance.
+
 Storage-use takeaway: world backups dominated by incompressible `db/` shards keep
 roughly their full size on disk, while structured data compresses by ~165×; the
 dominant runtime cost is deflate on incompressible input (create), while hashing
