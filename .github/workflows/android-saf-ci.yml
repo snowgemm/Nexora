@@ -913,11 +913,8 @@ jobs:
               echo '```'
               echo "</details>"
             } >> "$GITHUB_STEP_SUMMARY"
-            ERRORS="$(grep -E "^e: |error:|Execution failed|There were failing tests" "$LOG" | head -n 10)"
+            ERRORS="$(grep -E "^e: |error:|Execution failed|There were failing tests| FAILED$" "$LOG" | head -n 10)"
             if [ -n "$ERRORS" ]; then
-              {
-                echo "::error title=Instrumentation failures::$(echo "$ERRORS" | head -n 8 | tr '\n' ' | ')"
-              } >> "$GITHUB_STEP_SUMMARY"
               echo "$ERRORS" | while IFS= read -r line; do
                 echo "::error title=Instrumentation::${line}"
               done
@@ -925,7 +922,7 @@ jobs:
           else
             echo "Instrumentation log was not produced."
           fi
-          for xml in apps/android/app/build/outputs/androidTest-results/connected/*.xml; do
+          while IFS= read -r xml; do
             [ -f "$xml" ] || continue
             python3 - "$xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
@@ -936,7 +933,7 @@ jobs:
                       msg = (failure.get("message") or failure.text or "")[:800].replace("\n", " ")
                       print(f"::error title=Test failure::{case.get('classname')}#{case.get('name')}: {msg}")
           PY
-          done
+          done < <(find apps/android/app/build/outputs/androidTest-results -name '*.xml' 2>/dev/null)
           exit 0
 
       - name: Enforce Android emulator instrumentation gate

@@ -197,8 +197,10 @@ fn profiles_backup_storage_and_digest_throughput() {
     for line in &lines {
         if let Some(pct) = line.split("pct_of_source=").nth(1) {
             let value: f64 = pct.parse().expect("ratio is numeric");
+            // Incompressible input legitimately lands slightly above 100 % because
+            // of zip framing overhead; anything beyond 105 % would be a regression.
             assert!(
-                (0.0..=100.0).contains(&value),
+                (0.0..=105.0).contains(&value),
                 "ratio out of range: {value}"
             );
         }
