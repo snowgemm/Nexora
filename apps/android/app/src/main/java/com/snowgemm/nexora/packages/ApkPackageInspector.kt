@@ -148,8 +148,12 @@ internal class ApkPackageInspector(
     }
 
     private fun loadPackageInfo(apk: File): PackageInfo? {
+        // Request the legacy signatures flag as well: some Android versions
+        // (observed on API 29) do not populate signingInfo for archive paths.
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
+            PackageManager.GET_SIGNING_CERTIFICATES or
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
         } else {
             @Suppress("DEPRECATION")
             PackageManager.GET_SIGNATURES
@@ -167,14 +171,18 @@ internal class ApkPackageInspector(
 
     @Suppress("DEPRECATION")
     private fun readCertificateFingerprints(info: PackageInfo): Set<String> {
-        val signatures: List<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = info.signingInfo ?: return emptySet()
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners.orEmpty().toList()
-            } else {
-                signingInfo.signingCertificateHistory.orEmpty().toList()
+        val fromSigningInfo: List<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            when {
+                signingInfo == null -> emptyList()
+                signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners.orEmpty().toList()
+                else -> signingInfo.signingCertificateHistory.orEmpty().toList()
             }
         } else {
+            emptyList()
+        }
+        val signatures = fromSigningInfo.ifEmpty {
+            @Suppress("DEPRECATION")
             info.signatures.orEmpty().toList()
         }
         return signatures.mapTo(LinkedHashSet()) { certificate ->
@@ -184,14 +192,18 @@ internal class ApkPackageInspector(
 
     @Suppress("DEPRECATION")
     private fun readCurrentSignerFingerprints(info: PackageInfo): Set<String> {
-        val currentSigners: List<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = info.signingInfo ?: return emptySet()
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners.orEmpty().toList()
-            } else {
-                listOfNotNull(signingInfo.signingCertificateHistory.orEmpty().lastOrNull())
+        val fromSigningInfo: List<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            when {
+                signingInfo == null -> emptyList()
+                signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners.orEmpty().toList()
+                else -> listOfNotNull(signingInfo.signingCertificateHistory.orEmpty().lastOrNull())
             }
         } else {
+            emptyList()
+        }
+        val currentSigners = fromSigningInfo.ifEmpty {
+            @Suppress("DEPRECATION")
             info.signatures.orEmpty().toList()
         }
         return currentSigners.mapTo(LinkedHashSet()) { signer ->

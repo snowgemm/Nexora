@@ -109,6 +109,9 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
 
     @Override
     public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
+        // Async pipe writes land on a consumer thread; a query that races them
+        // would report size 0 for a file that is mid-write (seen on API 29).
+        awaitPendingWrite(documentId);
         Node node = requireNode(documentId);
         String[] columns = projectionOrDefault(projection, DOCUMENT_COLUMNS);
         MatrixCursor cursor = new MatrixCursor(columns);
@@ -135,6 +138,7 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
         String[] columns = projectionOrDefault(projection, DOCUMENT_COLUMNS);
         MatrixCursor cursor = new MatrixCursor(columns);
         for (Node child : children) {
+            awaitPendingWrite(child.id);
             addProjectedRow(cursor, documentValues(child));
         }
         return cursor;
