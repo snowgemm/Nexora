@@ -42,6 +42,9 @@ class SafTransferProfileInstrumentedTest {
         )
         try {
             val resolver = context.contentResolver
+            val rootDocumentUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri, DocumentsContract.getTreeDocumentId(treeUri)
+            )
             val fileCount = 12
             val bytesPerFile = 256 * 1024
             val block = ByteArray(bytesPerFile) { index -> (index % 251).toByte() }
@@ -49,13 +52,18 @@ class SafTransferProfileInstrumentedTest {
             val buildStarted = System.nanoTime()
             var written = 0L
             repeat(fileCount) { index ->
-                val documentUri = requireNotNull(
-                    DocumentsContract.createDocument(
-                        resolver,
-                        treeUri,
-                        "application/octet-stream",
-                        "profile-%02d.bin".format(index)
+                val createdId = DocumentsContract.getDocumentId(
+                    requireNotNull(
+                        DocumentsContract.createDocument(
+                            resolver,
+                            rootDocumentUri,
+                            "application/octet-stream",
+                            "profile-%02d.bin".format(index)
+                        )
                     )
+                )
+                val documentUri = DocumentsContract.buildDocumentUriUsingTree(
+                    treeUri, createdId
                 )
                 resolver.openOutputStream(documentUri, "w")!!.use { output ->
                     output.write(block)

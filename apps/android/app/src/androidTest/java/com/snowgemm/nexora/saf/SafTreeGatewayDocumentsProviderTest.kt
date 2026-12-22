@@ -188,12 +188,30 @@ class SafTreeGatewayDocumentsProviderTest {
         ) { grant ->
             val resolver = context.contentResolver
             val treeUri = Uri.parse(grant.uriString)
-            val fileUri = requireNotNull(
-                DocumentsContract.createDocument(resolver, treeUri, "text/plain", "move-me.txt")
+            val rootDocumentUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri, DocumentsContract.getTreeDocumentId(treeUri)
             )
-            val targetUri = requireNotNull(
-                DocumentsContract.createDocument(
-                    resolver, treeUri, DocumentsContract.Document.MIME_TYPE_DIR, "archive"
+            val fileUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getDocumentId(
+                    requireNotNull(
+                        DocumentsContract.createDocument(
+                            resolver, rootDocumentUri, "text/plain", "move-me.txt"
+                        )
+                    )
+                )
+            )
+            val targetUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getDocumentId(
+                    requireNotNull(
+                        DocumentsContract.createDocument(
+                            resolver,
+                            rootDocumentUri,
+                            DocumentsContract.Document.MIME_TYPE_DIR,
+                            "archive"
+                        )
+                    )
                 )
             )
             resolver.openOutputStream(fileUri, "w")!!.use { it.write("payload".toByteArray()) }
@@ -202,7 +220,7 @@ class SafTreeGatewayDocumentsProviderTest {
                 resolver.openInputStream(fileUri)!!.use { it.readBytes().decodeToString() }
             )
 
-            val movedId = DocumentsContract.moveDocument(resolver, fileUri, treeUri, targetUri)
+            val movedId = DocumentsContract.moveDocument(resolver, fileUri, rootDocumentUri, targetUri)
             assertNotNull("The fixture must support document moves for grant tests.", movedId)
 
             // The pre-move document URI must stop resolving.
@@ -269,8 +287,18 @@ class SafTreeGatewayDocumentsProviderTest {
         ) { grant ->
             val resolver = context.contentResolver
             val treeUri = Uri.parse(grant.uriString)
-            val fileUri = requireNotNull(
-                DocumentsContract.createDocument(resolver, treeUri, "text/plain", "partial.txt")
+            val rootDocumentUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri, DocumentsContract.getTreeDocumentId(treeUri)
+            )
+            val fileUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getDocumentId(
+                    requireNotNull(
+                        DocumentsContract.createDocument(
+                            resolver, rootDocumentUri, "text/plain", "partial.txt"
+                        )
+                    )
+                )
             )
             val full = "nexora-partial-write-payload-0123456789"
             val half = full.substring(0, full.length / 2)

@@ -58,7 +58,7 @@ class ApkPackageInspectionInstrumentedTest {
                 digest.update(buffer, 0, read)
             }
         }
-        val expectedSha = digest.digest().joinToString("") { "%02x".format(it) }
+        val expectedSha = digest.digest().joinToString("") { "%02X".format(it) }
         assertEquals(expectedSha, report.apkSha256)
 
         // Certificate metadata exists and agrees with PackageManager's signing info.
@@ -188,7 +188,7 @@ class ApkPackageInspectionInstrumentedTest {
 
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { "%02X".format(it) }
 
     private data class Attribute(
         val name: String,
