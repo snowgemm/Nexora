@@ -258,21 +258,46 @@ class SafTreeGatewayDocumentsProviderTest {
             val gateway = SafTreeGateway(context, grant)
             assertTrue(gateway.listChildren().isNotEmpty())
 
-            // Kill the provider's process; the framework restarts it on the next call.
+            fun fixtureEvents(): String? = runCatching {
+                context.contentResolver.call(
+                    FixtureDocumentsProvider.AUTHORITY, "dump-events", null, null
+                )?.getString("events")
+            }.getOrNull()
+
+            val eventsBefore = requireNotNull(fixtureEvents()) {
+                "The fixture must expose its event log before the kill."
+            }
+            val pidBefore = eventsBefore
+                .substringAfter("provider onCreate pid=", "")
+                .substringBefore(" | ")
+            assertTrue("The pre-kill event log must include the provider pid.", pidBefore.isNotEmpty())
+
+            // Ask the fixture to kill itself after the binder call returns; the
+            // framework restarts it on the next access.
             runCatching {
                 context.contentResolver.call(
-                    FixtureDocumentsProvider.AUTHORITY, "kill-process", null, null
+                    FixtureDocumentsProvider.AUTHORITY, "schedule-suicide", null, null
                 )
             }
 
             val deadline = SystemClock.uptimeMillis() + 20_000
-            var recovered = false
-            while (!recovered && SystemClock.uptimeMillis() < deadline) {
-                recovered = runCatching { gateway.listChildren().isNotEmpty() }
-                    .getOrDefault(false)
-                if (!recovered) Thread.sleep(250)
+            var restartedWithNewPid = false
+            while (!restartedWithNewPid && SystemClock.uptimeMillis() < deadline) {
+                val events = fixtureEvents()
+                val pidAfter = events
+                    ?.substringAfter("provider onCreate pid=", "")
+                    ?.substringBefore(" | ")
+                    .orEmpty()
+                if (pidAfter.isNotEmpty() && pidAfter != pidBefore) {
+                    restartedWithNewPid = true
+                    break
+                }
+                Thread.sleep(250)
             }
-            assertTrue("The fixture provider process must come back after the kill.", recovered)
+            assertTrue(
+                "The fixture provider process must die and come back with a new pid.",
+                restartedWithNewPid
+            )
 
             // The persisted grant still grants real access without any new grant round-trip.
             assertTrue(
