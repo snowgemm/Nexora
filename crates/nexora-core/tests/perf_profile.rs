@@ -203,7 +203,12 @@ fn profiles_backup_storage_and_digest_throughput() {
             );
         }
         if let Some(mbps) = line.split("mb_s=").nth(1) {
-            let value: f64 = mbps.split_whitespace().next().unwrap_or("0").parse().unwrap_or(0.0);
+            let value: f64 = mbps
+                .split_whitespace()
+                .next()
+                .unwrap_or("0")
+                .parse()
+                .unwrap_or(0.0);
             assert!(value > 0.0, "throughput must be positive: {line}");
         }
     }
