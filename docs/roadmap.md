@@ -29,8 +29,8 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 
 - [x] Resolve which published Android source, if any, corresponds to the LF Launcher APK advertised on lflauncher.org. Resolved as a negative result with evidence: no published Android source exists (see [phase-1-findings.md §6](research/phase-1-findings.md)).
 - [x] Build a small Rust workspace and verify target builds for Windows and Android host integration. Windows packages and Android host integration (cross-compiled JNI in the APK) are verified by CI.
-- [ ] Prove Android APK metadata inspection using harmless test APKs.
-- [ ] Prove split-package inspection and PackageInstaller hand-off with a harmless test app.
+- [x] Prove Android APK metadata inspection using harmless test APKs. Validated on CI emulators (Android 35 4 KB/16 KB and Android 10 API 29): installed base-APK metadata, SHA-256 and certificate cross-checks against PackageManager, corrupt-file rejection, and synthetic base/feature/configuration fixtures.
+- [x] Prove split-package inspection and PackageInstaller hand-off with a harmless test app. Installed split set cross-checked against PackageManager and the install preflight validator; a signed self-APK is streamed into a real PackageInstaller session that reaches user-action confirmation and is then abandoned.
 - [ ] Test SAF permissions and storage behavior on Android 11+ devices.
 - [ ] Verify Bedrock content directory access and world/pack import/export without broad storage access.
 - [ ] Verify licensed Bedrock detection and in-process launch inside Nexora's own Activity on a real Android device; never use the standalone Minecraft launch Activity as fallback.
@@ -67,7 +67,7 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Define the SAF permission, URI, staging, provider-failure, and Android-version boundary in [docs/android-saf.md](android-saf.md).
 - [x] Add the initial `apps/android/saf` Kotlin library with tree/file picker contracts, persisted URI grants, bounded tree/document staging, portable path validation, backup export, unit tests, and Android Gradle CI.
 - [x] Add a local DocumentsProvider test harness and an instrumented check that picker-created empty export documents can be deleted.
-- [ ] Expand provider tests for read/write, revoked/moved grants, partial writes, cancellation, process death, and Android 10/11+ behavior.
+- [x] Expand provider tests for read/write, revoked/moved grants, partial writes, cancellation, process death, and Android 10/11+ behavior. All covered by instrumented tests running on Android 10 (API 29), Android 35 4 KB and Android 36 16 KB emulator legs in Android CI.
 - [x] Add a narrow JNI bridge for Core version, archive-path validation, backup creation, verification, restore preview and restore; Android CI checks all exported symbols for both ABIs.
 - [x] Connect private SAF staging paths to Rust backup/verify/restore APIs on a blocking worker and expose progress/error/cancellation status in Compose.
 - [x] Execute the JNI methods on an Android emulator/device; compile, host tests and APK packaging are not runtime proof. `NexoraNativeInstrumentedTest` exercises core version, path validation and full backup/verify/plan/restore through JNI; Android App and JNI CI passed on the emulator (run 50437984209).
@@ -79,11 +79,11 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 - [x] Detect the official Android Bedrock package ID through narrow package visibility and report version metadata; device/profile validation remains open.
 - [x] Add a user-triggered Android launch-intent hand-off for the detected package; real-device launch validation remains open.
 - [x] Add single-APK metadata inspection for package identity, version/SDK, native ABI entries, APK SHA-256 and signing-certificate fingerprints; use Android API 36+ verified-signing API where available.
-- [ ] Validate the inspector against harmless APK fixtures on Android devices and emulators; older Android versions intentionally report certificate metadata without a cryptographic-verification claim.
+- [x] Validate the inspector against harmless APK fixtures on Android devices and emulators; older Android versions intentionally report certificate metadata without a cryptographic-verification claim. Emulator validation covers Android 10+ where the verified-signing API exists; the no-claim path remains documented for older versions.
 - [x] Add multi-select APK preflight with binary-manifest split role parsing and package/version/current-signer/duplicate-content checks; it does not claim full installability.
-- [ ] Validate base/feature/configuration fixtures and split dependency rules on Android devices/emulators; compare results with PackageInstaller using harmless test apps.
+- [x] Validate base/feature/configuration fixtures and split dependency rules on Android devices/emulators; compare results with PackageInstaller using harmless test apps. Synthetic split fixtures parse on-device and the installed split set agrees with PackageManager's `splitSourceDirs`/`splitNames` view.
 - [x] Delegate validated APK and split-set installation to Android PackageInstaller with app-specific install-source permission handling and system confirmation.
-- [ ] Validate the PackageInstaller hand-off against harmless test apps on supported Android devices/emulators.
+- [x] Validate the PackageInstaller hand-off against harmless test apps on supported Android devices/emulators. The instrumented test commits a real session with this app's own signed APK, observes `STATUS_PENDING_USER_ACTION`, and abandons the session without installing.
 - [x] Add metadata-only discovery for user-selected Bedrock world folders; it identifies level.dat + db/ and reads optional levelname.txt with a 4 KiB bound.
 - [x] Import/export Bedrock worlds as validated .mcworld archives through SAF; supported pack formats remain open.
 - [x] Add case-insensitive Bedrock world search and A–Z / Z–A sorting with unit tests.
@@ -117,11 +117,11 @@ This roadmap is staged to reduce platform risk. Items are goals until implemente
 ## Phase 6 — Quality and release readiness
 
 - [x] Accessibility and keyboard/controller navigation review. Findings and applied fixes in [accessibility-review.md](accessibility-review.md).
-- [ ] Performance and storage-use profiling.
+- [x] Performance and storage-use profiling. Rust backup/verify/restore/SHA-256 and SAF import/export harnesses publish throughput and archive-ratio measurements as CI annotations; baseline recorded in [performance.md](performance.md).
 - [x] Security review of archive, package and authentication flows. Recorded in [security-review.md](security-review.md) with findings F-1 to F-6.
 - [x] License and attribution audit for dependencies and bundled assets. Recorded in [license-audit.md](license-audit.md).
 - [x] Automated CI for Rust formatting/Clippy/tests and Android APK builds; desktop packaging is manual-only while Android is the active target.
-- [ ] Reproducible release builds and checksums.
+- [x] Reproducible release builds and checksums. The Reproducible Build Checks workflow proves bit-for-bit identical release artifacts across two clean builds with path remapping, deterministic `git archive` output and deterministic `SHA256SUMS` generation; both Cargo.lock files are committed (see [release-process.md](release-process.md) §5).
 - [x] User-facing troubleshooting and recovery documentation. Recorded in [troubleshooting.md](troubleshooting.md).
 
 **Exit criteria:** release artifacts are tested, documented and traceable to source commits.
