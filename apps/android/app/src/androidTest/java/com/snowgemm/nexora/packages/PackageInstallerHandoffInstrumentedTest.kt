@@ -71,9 +71,13 @@ class PackageInstallerHandoffInstrumentedTest {
         }
 
         // Watch for the system confirmation UI before committing the session.
-        val monitor = instrumentation.addMonitor({ activity ->
-            activity.javaClass.packageName.contains("packageinstaller", ignoreCase = true)
-        }, null, false)
+        val monitor = instrumentation.addMonitor(
+            android.app.Instrumentation.ActivityMatcher { activity ->
+                activity.javaClass.packageName.contains("packageinstaller", ignoreCase = true)
+            },
+            null,
+            false
+        )
 
         val sessionId = installer.createSession(params)
         var committed = false

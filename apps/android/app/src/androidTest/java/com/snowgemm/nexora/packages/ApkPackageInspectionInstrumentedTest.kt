@@ -36,7 +36,10 @@ class ApkPackageInspectionInstrumentedTest {
 
         assertEquals(context.packageName, report.packageName)
 
-        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        val installed = requireNotNull(
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        )
+        val appInfo = requireNotNull(installed.applicationInfo)
         val expectedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             installed.longVersionCode
         } else {
@@ -80,12 +83,9 @@ class ApkPackageInspectionInstrumentedTest {
         assertTrue(report.signatureVerificationDetail.isNotBlank())
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            assertEquals(
-                installed.applicationInfo.minSdkVersion,
-                report.minSdkVersion ?: installed.applicationInfo.minSdkVersion
-            )
+            assertEquals(appInfo.minSdkVersion, report.minSdkVersion ?: appInfo.minSdkVersion)
         }
-        assertEquals(installed.applicationInfo.targetSdkVersion, report.targetSdkVersion)
+        assertEquals(appInfo.targetSdkVersion, report.targetSdkVersion)
     }
 
     @Test
@@ -142,20 +142,26 @@ class ApkPackageInspectionInstrumentedTest {
     @Test
     fun crossChecksInstalledSplitFilesAgainstPackageManagerAndValidator() {
         val pm = context.packageManager
-        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SPLIT_NAMES)
-        val installedFiles = listOfNotNull(info.applicationInfo.sourceDir) +
-            info.applicationInfo.splitSourceDirs.orEmpty()
+        val info = requireNotNull(pm.getPackageInfo(context.packageName, 0))
+        val appInfo = requireNotNull(info.applicationInfo)
+        val installedFiles = listOfNotNull(appInfo.sourceDir) +
+            appInfo.splitSourceDirs.orEmpty()
 
         val inspector = ApkPackageInspector(pm)
         val reports = installedFiles.map { path ->
             inspector.inspect(File(path), CancellationSignal())
         }
 
-        // Exactly one base APK, and our split names equal PackageManager's own view.
+        // Exactly one base APK; the split set must agree with PackageManager's own
+        // view (splitSourceDirs is the flag-independent source of truth, and
+        // splitNames is compared whenever the platform exposes it).
         assertEquals(1, reports.count { it.manifestSplitName == null })
-        val pmSplits = info.splitNames?.toSet() ?: emptySet()
+        val pmSplitCount = appInfo.splitSourceDirs?.size ?: 0
         val ourSplits = reports.mapNotNull { it.manifestSplitName }.toSet()
-        assertEquals("PackageManager vs inspector split names", pmSplits, ourSplits)
+        assertEquals("PackageManager split count vs inspector", pmSplitCount, ourSplits.size)
+        info.splitNames?.toSet()?.let { pmSplits ->
+            assertEquals("PackageManager vs inspector split names", pmSplits, ourSplits)
+        }
 
         // Every installed file parses with the installed package identity.
         reports.forEach { assertEquals(context.packageName, it.packageName) }

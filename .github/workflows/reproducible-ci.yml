@@ -59,19 +59,27 @@ jobs:
       - name: Compare the two release builds bit-for-bit
         run: |
           set -uo pipefail
-          shopt -s nullglob
-          a_files=(target-repro-a/release/deps/*.rlib)
-          b_files=(target-repro-b/release/deps/*.rlib)
-          echo "::notice title=Reproducible builds::artifact counts: run_a=${#a_files[@]} run_b=${#b_files[@]}"
-          if [ ${#a_files[@]} -eq 0 ] || [ ${#b_files[@]} -eq 0 ]; then
-            listing="$(ls -la target-repro-a 2>&1 | head -n 8; echo '---'; ls -la target-repro-b 2>&1 | head -n 8)"
-            listing="${listing//$'\n'/ | }"
-            echo "::notice title=Reproducible builds::target listings: ${listing}"
+          census() {
+            find "$1" -type f 2>/dev/null | sed 's|/[^/]*$||' | sort | uniq -c | sort -rn | head -n 8
+          }
+          artifacts() {
+            find "$1" -type f \( -name '*.rlib' -o -name '*.so' -o -name '*.a' -o -name '*.dylib' \) 2>/dev/null | sort
+          }
+          artifacts target-repro-a > /tmp/artifacts-a.txt
+          artifacts target-repro-b > /tmp/artifacts-b.txt
+          echo "::notice title=Reproducible builds::artifact counts: run_a=$(wc -l < /tmp/artifacts-a.txt) run_b=$(wc -l < /tmp/artifacts-b.txt)"
+          if [ ! -s /tmp/artifacts-a.txt ] || [ ! -s /tmp/artifacts-b.txt ]; then
+            census_a="$(census target-repro-a | tr '\n' ';')"
+            census_b="$(census target-repro-b | tr '\n' ';')"
+            echo "::notice title=Reproducible builds::census run_a: ${census_a}"
+            echo "::notice title=Reproducible builds::census run_b: ${census_b}"
             echo "::error title=Reproducible builds::No release artifacts found to compare."
             exit 1
           fi
-          (cd target-repro-a/release/deps && sha256sum -- *.rlib) | sort > /tmp/sums-a.txt
-          (cd target-repro-b/release/deps && sha256sum -- *.rlib) | sort > /tmp/sums-b.txt
+          while IFS= read -r f; do sha256sum -- "$f"; done < /tmp/artifacts-a.txt \
+            | sed 's|target-repro-a/||' | sort > /tmp/sums-a.txt
+          while IFS= read -r f; do sha256sum -- "$f"; done < /tmp/artifacts-b.txt \
+            | sed 's|target-repro-b/||' | sort > /tmp/sums-b.txt
           if diff -u /tmp/sums-a.txt /tmp/sums-b.txt > /tmp/sums.diff; then
             count="$(wc -l < /tmp/sums-a.txt)"
             echo "::notice title=Reproducible builds::RESULT=IDENTICAL ($count release artifact(s) matched bit-for-bit across two clean builds with --remap-path-prefix)."

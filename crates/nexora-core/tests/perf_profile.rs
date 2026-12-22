@@ -15,7 +15,7 @@ use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use nexora_core::backup::{create_backup, restore_backup, verify_backup, BackupLimits};
+use nexora_core::backup::{BackupLimits, create_backup, restore_backup, verify_backup};
 use nexora_core::digest::Sha256Digest;
 
 const WORLDS: usize = 16;
@@ -54,11 +54,7 @@ fn write_corpus(root: &Path, repetitive: bool) -> u64 {
         fs::write(dir.join("level.dat"), level.as_bytes()).expect("write level.dat");
         total += level.len() as u64;
         for shard in 0..SHARDS_PER_WORLD {
-            let data = synthetic_block(
-                world * 100 + shard,
-                BYTES_PER_SHARD,
-                repetitive,
-            );
+            let data = synthetic_block(world * 100 + shard, BYTES_PER_SHARD, repetitive);
             fs::write(dir.join(format!("db/{shard:06}.ldb")), &data).expect("write shard");
             total += data.len() as u64;
         }
@@ -117,7 +113,9 @@ fn profiles_backup_storage_and_digest_throughput() {
     let created = create_backup(source_random.path(), &archive_random, &limits)
         .expect("create random backup");
     let create_seconds = started.elapsed().as_secs_f64();
-    let archive_random_bytes = fs::metadata(&archive_random).expect("archive metadata").len();
+    let archive_random_bytes = fs::metadata(&archive_random)
+        .expect("archive metadata")
+        .len();
     lines.push(format!(
         "PROFILE create_backup_random files={} source_mb={:.1} seconds={:.3} mb_s={:.1}",
         created.file_count,
@@ -147,8 +145,8 @@ fn profiles_backup_storage_and_digest_throughput() {
     // --- Restore round-trip ---
     let restore_target = output.path().join("restored");
     let started = Instant::now();
-    let restored = restore_backup(&archive_random, &restore_target, &limits)
-        .expect("restore random backup");
+    let restored =
+        restore_backup(&archive_random, &restore_target, &limits).expect("restore random backup");
     let restore_seconds = started.elapsed().as_secs_f64();
     assert!(restored.file_count > 0);
     lines.push(format!(
@@ -174,15 +172,13 @@ fn profiles_backup_storage_and_digest_throughput() {
     // --- Backup of compressible data: storage-use (best case) ---
     let archive_compressible = output.path().join("compressible.nexora.zip");
     let started = Instant::now();
-    let created_compressed = create_backup(
-        source_compressible.path(),
-        &archive_compressible,
-        &limits,
-    )
-    .expect("create compressible backup");
+    let created_compressed =
+        create_backup(source_compressible.path(), &archive_compressible, &limits)
+            .expect("create compressible backup");
     let compressible_seconds = started.elapsed().as_secs_f64();
-    let archive_compressible_bytes =
-        fs::metadata(&archive_compressible).expect("archive metadata").len();
+    let archive_compressible_bytes = fs::metadata(&archive_compressible)
+        .expect("archive metadata")
+        .len();
     lines.push(format!(
         "PROFILE create_backup_compressible files={} source_mb={:.1} seconds={:.3} mb_s={:.1}",
         created_compressed.file_count,
@@ -201,7 +197,10 @@ fn profiles_backup_storage_and_digest_throughput() {
     for line in &lines {
         if let Some(pct) = line.split("pct_of_source=").nth(1) {
             let value: f64 = pct.parse().expect("ratio is numeric");
-            assert!((0.0..=100.0).contains(&value), "ratio out of range: {value}");
+            assert!(
+                (0.0..=100.0).contains(&value),
+                "ratio out of range: {value}"
+            );
         }
         if let Some(mbps) = line.split("mb_s=").nth(1) {
             let value: f64 = mbps.split_whitespace().next().unwrap_or("0").parse().unwrap_or(0.0);
