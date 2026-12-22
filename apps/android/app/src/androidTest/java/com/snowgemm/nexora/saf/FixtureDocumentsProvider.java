@@ -252,8 +252,11 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
                     updatedParent = null;
                 } else if (old.parentId.equals(documentId)) {
                     updatedParent = newId;
-                } else {
+                } else if (old.parentId.startsWith(documentId + "/")) {
                     updatedParent = newId + old.parentId.substring(documentId.length());
+                } else {
+                    // The moved node itself: reparent it under the move target.
+                    updatedParent = targetParentDocumentId;
                 }
                 nodes.put(updatedId,
                         new Node(updatedId, updatedParent, old.name, old.mimeType, old.content));
@@ -279,28 +282,7 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
         }
         // Everything else (android:createDocument, android:moveDocument, …) must keep
         // flowing into DocumentsProvider's own call dispatch.
-        try {
-            Bundle result = super.call(method, arg, extras);
-            if ("android:moveDocument".equals(method)) {
-                record("super.call(moveDocument) returned "
-                        + (result == null
-                                ? "null"
-                                : "keys=" + result.keySet()
-                                        + " extraUri=" + result.getParcelable("uri")));
-            }
-            return result;
-        } catch (Throwable failure) {
-            if ("android:moveDocument".equals(method)) {
-                record("super.call(moveDocument) threw " + failure);
-            }
-            if (failure instanceof RuntimeException) {
-                throw (RuntimeException) failure;
-            }
-            if (failure instanceof Error) {
-                throw (Error) failure;
-            }
-            throw new RuntimeException(failure);
-        }
+        return super.call(method, arg, extras);
     }
 
     @Override
