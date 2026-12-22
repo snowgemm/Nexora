@@ -2,7 +2,9 @@ package com.snowgemm.nexora.saf
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.OperationCanceledException
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,6 +13,7 @@ import java.io.IOException
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -174,6 +177,120 @@ class SafTreeGatewayDocumentsProviderTest {
             assertTrue(failure is OperationCanceledException)
             val after = workspaceBase.listFiles().orEmpty().map { it.name }.toSet()
             assertEquals(before, after)
+        }
+    }
+
+    @Test
+    fun movingADocumentInvalidatesTheOldUriWhileTheTreeKeepsWorking() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) return
+        withTreeGrant(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        ) { grant ->
+            val resolver = context.contentResolver
+            val treeUri = Uri.parse(grant.uriString)
+            val fileUri = requireNotNull(
+                DocumentsContract.createDocument(resolver, treeUri, "text/plain", "move-me.txt")
+            )
+            val targetUri = requireNotNull(
+                DocumentsContract.createDocument(
+                    resolver, treeUri, DocumentsContract.Document.MIME_TYPE_DIR, "archive"
+                )
+            )
+            resolver.openOutputStream(fileUri, "w")!!.use { it.write("payload".toByteArray()) }
+            assertEquals(
+                "payload",
+                resolver.openInputStream(fileUri)!!.use { it.readBytes().decodeToString() }
+            )
+
+            val movedId = DocumentsContract.moveDocument(resolver, fileUri, treeUri, targetUri)
+            assertNotNull(movedId, "The fixture must support document moves for grant tests.")
+
+            // The pre-move document URI must stop resolving.
+            val stale = runCatching {
+                resolver.query(
+                    fileUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null
+                )?.use { it.count }
+            }.getOrNull()
+            assertTrue(stale == null || stale == 0, "The pre-move URI must stop resolving.")
+
+            // The moved document is reachable (with its content) under the new parent.
+            val gateway = SafTreeGateway(context, grant)
+            val top = gateway.listChildren()
+            val archive = top.single { it.displayName == "archive" }
+            val moved = gateway.listChildren(archive.uri)
+                .single { it.displayName == "move-me.txt" }
+            val content = resolver.openInputStream(moved.uri)
+                ?.use { it.readBytes().decodeToString() }
+            assertEquals("payload", content, "Content survives the move.")
+        }
+    }
+
+    @Test
+    fun keepsPersistedTreeAccessAcrossProviderProcessDeath() {
+        withTreeGrant(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        ) { grant ->
+            val gateway = SafTreeGateway(context, grant)
+            assertTrue(gateway.listChildren().isNotEmpty())
+
+            // Kill the provider's process; the framework restarts it on the next call.
+            runCatching {
+                context.contentResolver.call(
+                    FixtureDocumentsProvider.AUTHORITY, "kill-process", null, null
+                )
+            }
+
+            val deadline = SystemClock.uptimeMillis() + 20_000
+            var recovered = false
+            while (!recovered && SystemClock.uptimeMillis() < deadline) {
+                recovered = runCatching { gateway.listChildren().isNotEmpty() }
+                    .getOrDefault(false)
+                if (!recovered) Thread.sleep(250)
+            }
+            assertTrue(recovered, "The fixture provider process must come back after the kill.")
+
+            // The persisted grant still grants real access without any new grant round-trip.
+            assertTrue(
+                grant.hasPersistedAccess(
+                    context.contentResolver,
+                    requireRead = true,
+                    requireWrite = true
+                ),
+                "The persisted grant survives provider process death."
+            )
+            assertTrue(gateway.listChildren().isNotEmpty(), "Reads work after recovery.")
+        }
+    }
+
+    @Test
+    fun storesPartialContentAfterATruncatedWriteAndRecoversOnFullRewrite() {
+        withTreeGrant(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        ) { grant ->
+            val resolver = context.contentResolver
+            val treeUri = Uri.parse(grant.uriString)
+            val fileUri = requireNotNull(
+                DocumentsContract.createDocument(resolver, treeUri, "text/plain", "partial.txt")
+            )
+            val full = "nexora-partial-write-payload-0123456789"
+            val half = full.substring(0, full.length / 2)
+
+            // A writer that stops early must leave the bytes it did write readable.
+            resolver.openOutputStream(fileUri, "w")!!.use { it.write(half.toByteArray()) }
+            assertEquals(
+                half,
+                resolver.openInputStream(fileUri)!!.use { it.readBytes().decodeToString() },
+                "A truncated write stores exactly the written prefix."
+            )
+
+            // A complete rewrite replaces the partial content.
+            resolver.openOutputStream(fileUri, "w")!!.use { it.write(full.toByteArray()) }
+            assertEquals(
+                full,
+                resolver.openInputStream(fileUri)!!.use { it.readBytes().decodeToString() },
+                "A full rewrite replaces the partial content."
+            )
+            DocumentsContract.deleteDocument(resolver, fileUri)
         }
     }
 
