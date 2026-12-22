@@ -445,7 +445,9 @@ jobs:
           set -euo pipefail
           PAGE_SIZE="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
           test "$PAGE_SIZE" = "16384"
-          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 \
+            | tee "$RUNNER_TEMP/nexora-instrumentation-16k.log"
 
       - name: Capture emulator diagnostics
         if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure' || steps.emulator_16k_boot.outcome == 'failure' || steps.emulator_16k_test.outcome == 'failure')
@@ -899,11 +901,12 @@ jobs:
           retention-days: 7
 
       - name: TEMP instrumentation diagnostics
-        if: always() && steps.emulator_test.outcome != 'success'
+        if: always() && (steps.emulator_test.outcome != 'success' || steps.emulator_16k_test.outcome != 'success')
         shell: bash
         run: |
           set +e
           LOG="$RUNNER_TEMP/nexora-instrumentation.log"
+          [ -f "$RUNNER_TEMP/nexora-instrumentation-16k.log" ] && LOG="$RUNNER_TEMP/nexora-instrumentation-16k.log"
           if [ -f "$LOG" ]; then
             {
               echo "<details><summary>Instrumentation log (errors)</summary>"
