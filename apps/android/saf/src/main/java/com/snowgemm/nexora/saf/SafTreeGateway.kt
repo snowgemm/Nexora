@@ -429,40 +429,55 @@ class SafTreeGateway(
                 throw IOException("Could not create workspace file " + relativePath)
             }
 
-            val input = resolver.openInputStream(document.uri)
-                ?: throw IOException("The provider did not open " + relativePath)
-            val actualSize = input.use { source ->
-                FileOutputStream(target).use { output ->
-                    BoundedStreamCopier.copy(
-                        input = source,
-                        output = output,
-                        path = relativePath,
-                        maxFileBytes = state.limits.maxFileBytes,
-                        remainingTotalBytes = totalRemaining,
-                        checkCancelled = { state.cancellationSignal?.throwIfCanceled() },
-                        onBytesCopied = { count ->
-                            state.totalBytesCopied += count.toLong()
-                            if (state.totalBytesCopied >= state.nextStorageCheckBytes) {
-                                ensureFreeSpace(rootDirectory, state.limits.minFreeSpaceBytes)
-                                state.nextStorageCheckBytes =
-                                    state.totalBytesCopied + STORAGE_CHECK_INTERVAL
-                            }
-                            state.onProgress?.invoke(
-                                SafTransferProgress(
-                                    filesCompleted = state.filesCompleted,
-                                    totalBytesCopied = state.totalBytesCopied,
-                                    currentRelativePath = relativePath
+            var actualSize: Long
+            var copyAttempt = 0
+            while (true) {
+                copyAttempt += 1
+                val bytesBeforeAttempt = state.totalBytesCopied
+                val input = resolver.openInputStream(document.uri)
+                    ?: throw IOException("The provider did not open " + relativePath)
+                actualSize = input.use { source ->
+                    FileOutputStream(target).use { output ->
+                        BoundedStreamCopier.copy(
+                            input = source,
+                            output = output,
+                            path = relativePath,
+                            maxFileBytes = state.limits.maxFileBytes,
+                            remainingTotalBytes = totalRemaining,
+                            checkCancelled = { state.cancellationSignal?.throwIfCanceled() },
+                            onBytesCopied = { count ->
+                                state.totalBytesCopied += count.toLong()
+                                if (state.totalBytesCopied >= state.nextStorageCheckBytes) {
+                                    ensureFreeSpace(rootDirectory, state.limits.minFreeSpaceBytes)
+                                    state.nextStorageCheckBytes =
+                                        state.totalBytesCopied + STORAGE_CHECK_INTERVAL
+                                }
+                                state.onProgress?.invoke(
+                                    SafTransferProgress(
+                                        filesCompleted = state.filesCompleted,
+                                        totalBytesCopied = state.totalBytesCopied,
+                                        currentRelativePath = relativePath
+                                    )
                                 )
-                            )
+                            }
+                        ).also {
+                            output.fd.sync()
                         }
-                    ).also {
-                        output.fd.sync()
                     }
                 }
-            }
-
-            if (declaredSize != null && actualSize != declaredSize) {
-                throw IOException("Document size changed while reading " + relativePath)
+                if (declaredSize == null || actualSize == declaredSize) {
+                    break
+                }
+                // A provider process can die mid-stream (trim/restart); the stream then
+                // ends early. Roll back progress and re-open once before failing.
+                state.totalBytesCopied = bytesBeforeAttempt
+                if (copyAttempt >= 2) {
+                    throw IOException(
+                        "Document size changed while reading " + relativePath +
+                            " (declared=" + declaredSize + " actual=" + actualSize +
+                            " attempts=" + copyAttempt + ")"
+                    )
+                }
             }
             state.filesCompleted += 1
             state.onProgress?.invoke(

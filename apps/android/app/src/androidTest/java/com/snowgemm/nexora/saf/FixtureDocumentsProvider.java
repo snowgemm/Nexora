@@ -59,6 +59,14 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
         }
     }
 
+    private static final java.util.List<String> EVENT_LOG =
+            java.util.Collections.synchronizedList(new ArrayList<>());
+
+    private static void record(String event) {
+        EVENT_LOG.add(event);
+        android.util.Log.w("FixtureMove", event);
+    }
+
     private final Object lock = new Object();
     private final Map<String, Node> nodes = new LinkedHashMap<>();
     private final Map<String, CountDownLatch> pendingWrites = new ConcurrentHashMap<>();
@@ -66,6 +74,7 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
 
     @Override
     public boolean onCreate() {
+        record("provider onCreate pid=" + Process.myPid());
         return true;
     }
 
@@ -100,6 +109,9 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
 
     @Override
     public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
+        // Async pipe writes land on a consumer thread; a query that races them
+        // would report size 0 for a file that is mid-write (seen on API 29).
+        awaitPendingWrite(documentId);
         Node node = requireNode(documentId);
         String[] columns = projectionOrDefault(projection, DOCUMENT_COLUMNS);
         MatrixCursor cursor = new MatrixCursor(columns);
@@ -126,6 +138,7 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
         String[] columns = projectionOrDefault(projection, DOCUMENT_COLUMNS);
         MatrixCursor cursor = new MatrixCursor(columns);
         for (Node child : children) {
+            awaitPendingWrite(child.id);
             addProjectedRow(cursor, documentValues(child));
         }
         return cursor;
@@ -206,6 +219,74 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
     }
 
     @Override
+    public String moveDocument(String documentId, String sourceParentDocumentId,
+            String targetParentDocumentId) throws FileNotFoundException {
+        synchronized (lock) {
+            Node source = requireNodeLocked(documentId);
+            if (source.parentId == null || !source.parentId.equals(sourceParentDocumentId)) {
+                record("moveDocument rejected: " + documentId + " not inside " + sourceParentDocumentId);
+                throw new FileNotFoundException(
+                        "The moved document is not inside " + sourceParentDocumentId);
+            }
+            Node targetParent = requireNodeLocked(targetParentDocumentId);
+            if (!targetParent.isDirectory()) {
+                throw new FileNotFoundException("Move destination is not a directory");
+            }
+            String newId = targetParentDocumentId + "/" + source.name;
+            if (nodes.containsKey(newId)) {
+                throw new FileNotFoundException("Fixture document already exists at destination");
+            }
+            record("moveDocument source=" + documentId
+                    + " parent=" + sourceParentDocumentId
+                    + " target=" + targetParentDocumentId
+                    + " newId=" + newId);
+
+            List<String> subtree = new ArrayList<>();
+            for (String key : nodes.keySet()) {
+                if (key.equals(documentId) || key.startsWith(documentId + "/")) {
+                    subtree.add(key);
+                }
+            }
+            // Parents must be re-inserted before their children so lookups stay valid.
+            Collections.sort(subtree, java.util.Comparator.comparingInt(id -> id.length()));
+            for (String oldKey : subtree) {
+                Node old = nodes.remove(oldKey);
+                String updatedId = newId + oldKey.substring(documentId.length());
+                String updatedParent;
+                if (old.parentId == null) {
+                    updatedParent = null;
+                } else if (old.parentId.equals(documentId)) {
+                    updatedParent = newId;
+                } else if (old.parentId.startsWith(documentId + "/")) {
+                    updatedParent = newId + old.parentId.substring(documentId.length());
+                } else {
+                    // The moved node itself: reparent it under the move target.
+                    updatedParent = targetParentDocumentId;
+                }
+                nodes.put(updatedId,
+                        new Node(updatedId, updatedParent, old.name, old.mimeType, old.content));
+            }
+            record("moveDocument done -> " + newId);
+            return newId;
+        }
+    }
+
+    @Override
+    public Bundle call(String method, String arg, Bundle extras) {
+        record("call() method=" + method);
+        if ("dump-events".equals(method)) {
+            Bundle dump = new Bundle();
+            synchronized (EVENT_LOG) {
+                dump.putString("events", String.join(" | ", EVENT_LOG));
+            }
+            return dump;
+        }
+        // Everything else (android:createDocument, android:moveDocument, …) must keep
+        // flowing into DocumentsProvider's own call dispatch.
+        return super.call(method, arg, extras);
+    }
+
+    @Override
     public boolean isChildDocument(String parentDocumentId, String documentId) {
         return !parentDocumentId.equals(documentId)
                 && documentId.startsWith(parentDocumentId + "/");
@@ -222,7 +303,6 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
         pendingWrites.put(node.id, latch);
         Thread worker = new Thread(
                 () -> {
-                    byte[] bytes;
                     try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(pipe[0])) {
                         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
                         byte[] chunk = new byte[8192];
@@ -230,21 +310,18 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
                         while ((read = input.read(chunk)) != -1) {
                             buffer.write(chunk, 0, read);
                         }
-                        bytes = buffer.toByteArray();
-                    } catch (Throwable failure) {
-                        writeFailures.put(node.id, failure);
-                        bytes = null;
-                    } finally {
-                        pendingWrites.remove(node.id, latch);
-                        latch.countDown();
-                    }
-                    if (bytes != null) {
+                        // Store before signalling waiters so readers never observe stale bytes.
                         synchronized (lock) {
                             Node current = nodes.get(node.id);
                             if (current != null) {
-                                current.content = bytes;
+                                current.content = buffer.toByteArray();
                             }
                         }
+                    } catch (Throwable failure) {
+                        writeFailures.put(node.id, failure);
+                    } finally {
+                        pendingWrites.remove(node.id, latch);
+                        latch.countDown();
                     }
                 },
                 "nexora-saf-fixture-write");
@@ -356,8 +433,10 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
                 node.isDirectory()
                         ? DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE
                                 | DocumentsContract.Document.FLAG_SUPPORTS_DELETE
+                                | DocumentsContract.Document.FLAG_SUPPORTS_MOVE
                         : DocumentsContract.Document.FLAG_SUPPORTS_WRITE
-                                | DocumentsContract.Document.FLAG_SUPPORTS_DELETE);
+                                | DocumentsContract.Document.FLAG_SUPPORTS_DELETE
+                                | DocumentsContract.Document.FLAG_SUPPORTS_MOVE);
         return values;
     }
 

@@ -51,10 +51,59 @@ jobs:
           cargo --version
 
       - name: Check formatting
+        id: fmt_check
         run: cargo fmt --all -- --check
+
+      - name: Capture rustfmt diff
+        if: steps.fmt_check.outcome == 'failure'
+        shell: bash
+        run: |
+          set +e
+          cargo fmt --all
+          DIFF="$(git diff -- '*.rs')"
+          if [ -n "$DIFF" ]; then
+            PAYLOAD="${DIFF:0:60000}"
+            PAYLOAD="${PAYLOAD//%/%25}"
+            PAYLOAD="${PAYLOAD//$'\n'/%0A}"
+            echo "::notice title=Rustfmt diff::${PAYLOAD}"
+          else
+            echo "::notice title=Rustfmt diff::(no changes)"
+          fi
+          exit 0
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run tests
+        id: rust_tests
         run: cargo test --workspace --all-targets
+
+      - name: Rust test failure diagnostics
+        if: failure() && steps.rust_tests.outcome == 'failure'
+        shell: bash
+        run: |
+          set +e
+          OUT="$(cargo test --workspace --all-targets 2>&1)"
+          payload="$(printf '%s\n' "$OUT" | grep -B1 -A6 -E 'panicked at|FAILED|^failures:|^error:' | head -c 40000)"
+          if [ -z "$payload" ]; then
+            payload="$(printf '%s\n' "$OUT" | tail -c 40000)"
+          fi
+          payload="${payload//%/%25}"
+          payload="${payload//$'\n'/%0A}"
+          echo "::error title=Rust test failures::${payload}"
+          exit 0
+
+      - name: Surface performance profile
+        if: always()
+        shell: bash
+        run: |
+          PROFILE_FILE="target/nexora-perf-profile.txt"
+          if [ ! -f "$PROFILE_FILE" ]; then
+            echo "No performance profile file was produced (the profile test may not have run)."
+            exit 0
+          fi
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            echo "::notice title=Performance profile (${{ matrix.os }}, ${{ matrix.toolchain }})::${line}"
+            printf -- '- `%s`\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+          done < "$PROFILE_FILE"
