@@ -7,6 +7,7 @@
         <provider
             android:name="com.snowgemm.nexora.saf.FixtureDocumentsProvider"
             android:authorities="com.snowgemm.nexora.test.saf.fixture"
+            android:process=":fixture"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">

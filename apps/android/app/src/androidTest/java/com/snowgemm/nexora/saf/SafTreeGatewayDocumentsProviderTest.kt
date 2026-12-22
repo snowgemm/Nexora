@@ -264,6 +264,12 @@ class SafTreeGatewayDocumentsProviderTest {
                 )?.getString("events")
             }.getOrNull()
 
+            android.util.Log.w(
+                "FixtureMove",
+                "test pid=" + android.os.Process.myPid() +
+                    " process=" + (android.app.Application.getProcessName()) +
+                    " targetPkg=" + context.packageName
+            )
             val eventsBefore = requireNotNull(fixtureEvents()) {
                 "The fixture must expose its event log before the kill."
             }
