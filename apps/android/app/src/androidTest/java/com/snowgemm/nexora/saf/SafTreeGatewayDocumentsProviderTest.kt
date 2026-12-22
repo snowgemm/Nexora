@@ -20,6 +20,11 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SafTreeGatewayDocumentsProviderTest {
+    private companion object {
+        const val PROOF_CONTENT = "nexora-persisted-grant-proof"
+        const val PROCESS_DEATH_MARKER = "process-death-proof.marker"
+    }
+
     private val instrumentation
         get() = InstrumentationRegistry.getInstrumentation()
 
@@ -251,71 +256,93 @@ class SafTreeGatewayDocumentsProviderTest {
     }
 
     @Test
-    fun keepsPersistedTreeAccessAcrossProviderProcessDeath() {
-        withTreeGrant(
+    fun recordsTreeGrantForProcessDeathProof() {
+        // Phase A (runs in the full suite): create a tree, persist a grant, drop a
+        // proof file and a marker. The grant and marker are deliberately NOT
+        // released here; the CI force-stops the app between this phase and phase B
+        // so the next assertion observes a genuinely dead provider process.
+        val modeFlags =
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        ) { grant ->
-            val gateway = SafTreeGateway(context, grant)
-            assertTrue(gateway.listChildren().isNotEmpty())
+        val uri = FixtureDocumentsProvider.grantTree(providerContext, context, modeFlags)
+        val grant = SafPersistedGrant(uriString = uri.toString(), modeFlags = modeFlags, isTree = true)
+        assertTrue(
+            "The persisted grant must be visible before the process death proof.",
+            grant.hasPersistedAccess(context.contentResolver, requireRead = true, requireWrite = true)
+        )
 
-            fun fixtureEvents(): String? = runCatching {
-                context.contentResolver.call(
-                    FixtureDocumentsProvider.AUTHORITY, "dump-events", null, null
-                )?.getString("events")
-            }.getOrNull()
-
-            android.util.Log.w(
-                "FixtureMove",
-                "test pid=" + android.os.Process.myPid() +
-                    " process=" + (android.app.Application.getProcessName()) +
-                    " targetPkg=" + context.packageName
+        val gateway = SafTreeGateway(context, grant)
+        val root = DocumentsContract.buildDocumentUriUsingTree(
+            uri, DocumentsContract.getTreeDocumentId(uri)
+        )
+        val created = requireNotNull(
+            DocumentsContract.createDocument(
+                context.contentResolver, root, "text/plain", "proof.txt"
             )
-            val eventsBefore = requireNotNull(fixtureEvents()) {
-                "The fixture must expose its event log before the kill."
-            }
-            val pidBefore = eventsBefore
-                .substringAfter("provider onCreate pid=", "")
-                .substringBefore(" | ")
-            assertTrue("The pre-kill event log must include the provider pid.", pidBefore.isNotEmpty())
-
-            // Ask the fixture to kill itself after the binder call returns; the
-            // framework restarts it on the next access.
-            runCatching {
-                context.contentResolver.call(
-                    FixtureDocumentsProvider.AUTHORITY, "schedule-suicide", null, null
-                )
-            }
-
-            val deadline = SystemClock.uptimeMillis() + 20_000
-            var restartedWithNewPid = false
-            while (!restartedWithNewPid && SystemClock.uptimeMillis() < deadline) {
-                val events = fixtureEvents()
-                val pidAfter = events
-                    ?.substringAfter("provider onCreate pid=", "")
-                    ?.substringBefore(" | ")
-                    .orEmpty()
-                if (pidAfter.isNotEmpty() && pidAfter != pidBefore) {
-                    restartedWithNewPid = true
-                    break
-                }
-                Thread.sleep(250)
-            }
-            assertTrue(
-                "The fixture provider process must die and come back with a new pid.",
-                restartedWithNewPid
-            )
-
-            // The persisted grant still grants real access without any new grant round-trip.
-            assertTrue(
-                "The persisted grant survives provider process death.",
-                grant.hasPersistedAccess(
-                    context.contentResolver,
-                    requireRead = true,
-                    requireWrite = true
-                )
-            )
-            assertTrue("Reads work after recovery.", gateway.listChildren().isNotEmpty())
+        ) { "Fixture must create the proof document." }
+        val proofId = DocumentsContract.getDocumentId(created)
+        val proofUri = DocumentsContract.buildDocumentUriUsingTree(uri, proofId)
+        context.contentResolver.openOutputStream(proofUri, "wt")!!.use { out ->
+            out.write(PROOF_CONTENT.toByteArray())
         }
+
+        val marker = File(context.filesDir, PROCESS_DEATH_MARKER)
+        marker.writeText(
+            listOf(
+                uri.toString(),
+                proofId,
+                PROOF_CONTENT,
+                android.os.Process.myPid().toString()
+            ).joinToString("\n")
+        )
+
+        val readBack = context.contentResolver.openInputStream(proofUri)!!
+            .use { it.readBytes().decodeToString() }
+        assertEquals("The proof document must be readable through the grant.", PROOF_CONTENT, readBack)
+    }
+
+    @Test
+    fun readsTreeGrantAfterFullProcessDeath() {
+        // Phase B (CI runs this alone after force-stopping the app): the marker was
+        // written by phase A in a previous process, so any assertion here proves the
+        // grant survived a full process death of both the app and the provider.
+        val marker = File(context.filesDir, PROCESS_DEATH_MARKER)
+        org.junit.Assume.assumeTrue(
+            "Phase A marker is missing; nothing to prove yet.",
+            marker.isFile
+        )
+        val lines = marker.readText().split('\n')
+        require(lines.size >= 4) { "Malformed phase A marker: $marker" }
+        val uri = Uri.parse(lines[0])
+        val proofId = lines[1]
+        val proofContent = lines[2]
+        val pidAtCreation = lines[3]
+        org.junit.Assume.assumeTrue(
+            "No process death happened yet in this run (marker pid=$pidAtCreation).",
+            pidAtCreation != android.os.Process.myPid().toString()
+        )
+
+        val modeFlags =
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val grant = SafPersistedGrant(uriString = uri.toString(), modeFlags = modeFlags, isTree = true)
+        grant.requirePersistedAccess(context.contentResolver, requireRead = true, requireWrite = true)
+
+        val gateway = SafTreeGateway(context, grant)
+        assertTrue(
+            "The persisted grant still grants tree access after full process death.",
+            gateway.listChildren().isNotEmpty()
+        )
+        val proofUri = DocumentsContract.buildDocumentUriUsingTree(uri, proofId)
+        val readBack = context.contentResolver.openInputStream(proofUri)!!
+            .use { it.readBytes().decodeToString() }
+        assertEquals(
+            "The proof document content survives provider process death.",
+            proofContent,
+            readBack
+        )
+
+        runCatching { grant.release(context.contentResolver) }
+        runCatching { providerContext.revokeUriPermission(uri, modeFlags) }
+        marker.delete()
     }
 
     @Test

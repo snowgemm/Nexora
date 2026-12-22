@@ -294,6 +294,13 @@ jobs:
           set -o pipefail
           ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 \
             | tee "$RUNNER_TEMP/nexora-instrumentation.log"
+          # Full process death between the phases: kill every process of the app
+          # (including the :fixture provider), then prove the persisted grant in a
+          # fresh instrumentation run (phase B of the process-death test).
+          adb shell am force-stop com.snowgemm.nexora.debug
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.snowgemm.nexora.saf.SafTreeGatewayDocumentsProviderTest#readsTreeGrantAfterFullProcessDeath \
+            2>&1 | tee -a "$RUNNER_TEMP/nexora-instrumentation.log"
 
       - name: Surface Android SAF performance profile
         if: always() && steps.emulator_test.outcome == 'success'
@@ -448,6 +455,13 @@ jobs:
           set -o pipefail
           ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 \
             | tee "$RUNNER_TEMP/nexora-instrumentation-16k.log"
+          # Full process death between the phases: kill every process of the app
+          # (including the :fixture provider), then prove the persisted grant in a
+          # fresh instrumentation run (phase B of the process-death test).
+          adb shell am force-stop com.snowgemm.nexora.debug
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.snowgemm.nexora.saf.SafTreeGatewayDocumentsProviderTest#readsTreeGrantAfterFullProcessDeath \
+            2>&1 | tee -a "$RUNNER_TEMP/nexora-instrumentation-16k.log"
 
       - name: Create and boot Android 10 API 29 x86_64 emulator
         id: emulator_api29_boot
@@ -565,6 +579,13 @@ jobs:
           set -o pipefail
           ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace 2>&1 \
             | tee "$RUNNER_TEMP/nexora-instrumentation-api29.log"
+          # Full process death between the phases: kill every process of the app
+          # (including the :fixture provider), then prove the persisted grant in a
+          # fresh instrumentation run (phase B of the process-death test).
+          adb shell am force-stop com.snowgemm.nexora.debug
+          ./gradlew :app:connectedNightlyDebugAndroidTest --no-daemon --stacktrace \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.snowgemm.nexora.saf.SafTreeGatewayDocumentsProviderTest#readsTreeGrantAfterFullProcessDeath \
+            2>&1 | tee -a "$RUNNER_TEMP/nexora-instrumentation-api29.log"
 
       - name: Capture emulator diagnostics
         if: always() && (steps.emulator_boot.outcome == 'failure' || steps.emulator_test.outcome == 'failure' || steps.emulator_16k_boot.outcome == 'failure' || steps.emulator_16k_test.outcome == 'failure' || steps.emulator_api29_boot.outcome == 'failure' || steps.emulator_api29_test.outcome == 'failure')

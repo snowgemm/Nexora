@@ -277,24 +277,6 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
             }
             return dump;
         }
-        if ("schedule-suicide".equals(method)) {
-            // Kill this provider process shortly AFTER this call returns, so the
-            // caller never observes an in-flight binder death (which can take the
-            // instrumentation process down with it).
-            Thread killer = new Thread(() -> {
-                try {
-                    Thread.sleep(250);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                }
-                Process.killProcess(Process.myPid());
-            }, "nexora-fixture-suicide");
-            killer.setDaemon(true);
-            killer.start();
-            Bundle scheduled = new Bundle();
-            scheduled.putString("status", "scheduled");
-            return scheduled;
-        }
         // Everything else (android:createDocument, android:moveDocument, …) must keep
         // flowing into DocumentsProvider's own call dispatch.
         return super.call(method, arg, extras);
