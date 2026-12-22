@@ -59,6 +59,14 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
         }
     }
 
+    private static final java.util.List<String> EVENT_LOG =
+            java.util.Collections.synchronizedList(new ArrayList<>());
+
+    private static void record(String event) {
+        EVENT_LOG.add(event);
+        android.util.Log.w("FixtureMove", event);
+    }
+
     private final Object lock = new Object();
     private final Map<String, Node> nodes = new LinkedHashMap<>();
     private final Map<String, CountDownLatch> pendingWrites = new ConcurrentHashMap<>();
@@ -211,6 +219,7 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
         synchronized (lock) {
             Node source = requireNodeLocked(documentId);
             if (source.parentId == null || !source.parentId.equals(sourceParentDocumentId)) {
+                record("moveDocument rejected: " + documentId + " not inside " + sourceParentDocumentId);
                 throw new FileNotFoundException(
                         "The moved document is not inside " + sourceParentDocumentId);
             }
@@ -222,11 +231,10 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
             if (nodes.containsKey(newId)) {
                 throw new FileNotFoundException("Fixture document already exists at destination");
             }
-            android.util.Log.w("FixtureMove",
-                    "moveDocument source=" + documentId
-                            + " parent=" + sourceParentDocumentId
-                            + " target=" + targetParentDocumentId
-                            + " newId=" + newId);
+            record("moveDocument source=" + documentId
+                    + " parent=" + sourceParentDocumentId
+                    + " target=" + targetParentDocumentId
+                    + " newId=" + newId);
 
             List<String> subtree = new ArrayList<>();
             for (String key : nodes.keySet()) {
@@ -250,14 +258,21 @@ public class FixtureDocumentsProvider extends DocumentsProvider {
                 nodes.put(updatedId,
                         new Node(updatedId, updatedParent, old.name, old.mimeType, old.content));
             }
-            android.util.Log.w("FixtureMove", "moveDocument done -> " + newId);
+            record("moveDocument done -> " + newId);
             return newId;
         }
     }
 
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
-        android.util.Log.w("FixtureMove", "call() method=" + method);
+        record("call() method=" + method);
+        if ("dump-events".equals(method)) {
+            Bundle dump = new Bundle();
+            synchronized (EVENT_LOG) {
+                dump.putString("events", String.join(" | ", EVENT_LOG));
+            }
+            return dump;
+        }
         if ("kill-process".equals(method)) {
             // Lets a test simulate provider process death, then prove persisted grants survive it.
             Process.killProcess(Process.myPid());

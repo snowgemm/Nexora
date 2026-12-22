@@ -13,7 +13,7 @@ import java.io.IOException
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -221,7 +221,14 @@ class SafTreeGatewayDocumentsProviderTest {
             )
 
             val movedId = DocumentsContract.moveDocument(resolver, fileUri, rootDocumentUri, targetUri)
-            assertNotNull("The fixture must support document moves for grant tests.", movedId)
+            if (movedId == null) {
+                val events = runCatching {
+                    context.contentResolver.call(
+                        FixtureDocumentsProvider.AUTHORITY, "dump-events", null, null
+                    )?.getString("events")
+                }.getOrNull()
+                fail("moveDocument returned null; fixture events: $events")
+            }
 
             // The pre-move document URI must stop resolving.
             val stale = runCatching {
